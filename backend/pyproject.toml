@@ -1,0 +1,46 @@
+[project]
+name = "comic-studio-backend"
+version = "0.0.1"
+description = "中文优先、自托管的四格漫画工作台工程骨架"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.34,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "sqlalchemy[asyncio]>=2.1,<2.2",
+    "alembic>=1.14,<2",
+    "aiosqlite>=0.20,<1",
+    "httpx>=0.28,<1",
+    "loguru>=0.7,<1",
+    "pillow>=11,<13",
+    "playwright>=1.49,<2",
+    "jinja2>=3.1,<4",
+    "passlib[bcrypt]>=1.7.4,<2",
+    # Passlib 1.7.4 与新版 bcrypt 的版本探测、长密码处理不兼容。
+    "bcrypt>=4.0.1,<4.1",
+    "python-jose[cryptography]>=3.4,<4",
+    "python-multipart>=0.0.20,<1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<10",
+    "pytest-asyncio>=0.25,<2",
+    "ruff>=0.9,<1",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

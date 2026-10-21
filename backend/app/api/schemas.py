@@ -1,0 +1,198 @@
+"""接口输入与模型输出各自严格校验，不以默认值修补模型缺项。"""
+
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Title = Annotated[NonEmpty, Field(max_length=255)]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+
+class Credentials(StrictModel):
+    email: Annotated[str, StringConstraints(strip_whitespace=True, max_length=320)]
+    password: str
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        """仅校验本地邮箱结构，不查询 DNS 或调用外部服务。"""
+        local, separator, domain = value.rpartition("@")
+        if not separator or not local or "@" in local or "." not in domain:
+            raise ValueError("邮箱格式不合法")
+        if any(character.isspace() for character in value) or not all(domain.split(".")):
+            raise ValueError("邮箱格式不合法")
+        return value.casefold()
+
+
+class Registration(Credentials):
+    password: Annotated[str, Field(min_length=8)]
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("密码最多 72 个 UTF-8 字节")
+        return value
+
+
+class UserRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    email: str
+
+
+class TokenRead(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class ProjectCreate(StrictModel):
+    title: Title
+    genre: Annotated[NonEmpty, Field(max_length=100)]
+    style: Title
+    language: Annotated[NonEmpty, Field(max_length=32)] = "zh-CN"
+
+
+class ProjectPatch(StrictModel):
+    title: Title | None = None
+    genre: Annotated[NonEmpty, Field(max_length=100)] | None = None
+    style: Title | None = None
+    language: Annotated[NonEmpty, Field(max_length=32)] | None = None
+
+    @field_validator("title", "genre", "style", "language")
+    @classmethod
+    def reject_null(cls, value):
+        if value is None:
+            raise ValueError("项目字段不能为 null")
+        return value
+
+
+class ProjectRead(ProjectCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    owner_id: int
+
+
+class CharacterCreate(StrictModel):
+    name: Annotated[NonEmpty, Field(max_length=100)]
+    appearance_anchor: NonEmpty
+
+
+class CharacterPatch(StrictModel):
+    name: Annotated[NonEmpty, Field(max_length=100)] | None = None
+    appearance_anchor: NonEmpty | None = None
+
+    @field_validator("name", "appearance_anchor")
+    @classmethod
+    def reject_null(cls, value):
+        if value is None:
+            raise ValueError("角色字段不能为 null")
+        return value
+
+
+class CharacterRead(CharacterCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    reference_asset_id: int | None
+
+
+class AssetRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    kind: str
+    storage_path: str
+    mime: str
+    width: int
+    height: int
+    sha256: str
+    bytes: int
+
+
+class InspirationCandidate(StrictModel):
+    title: Title
+    logline: NonEmpty
+    style_prompt: Title
+    beats: Annotated[list[NonEmpty], Field(min_length=4, max_length=4)]
+
+
+class InspirationResult(StrictModel):
+    candidates: Annotated[list[InspirationCandidate], Field(min_length=3, max_length=3)]
+
+
+class PanelContent(StrictModel):
+    scene: NonEmpty
+    action: NonEmpty
+    expression: NonEmpty
+    shot: Annotated[NonEmpty, Field(max_length=100)]
+    dialogue: Annotated[NonEmpty, Field(max_length=60)]
+
+
+class StoryboardResult(StrictModel):
+    panels: Annotated[list[PanelContent], Field(min_length=4, max_length=4)]
+
+
+class PanelRead(BaseModel):
+    """新建项目的空格也可读取，生成结果另用非空模型校验。"""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    index: int
+    scene: str
+    action: str
+    expression: str
+    shot: str
+    dialogue: str
+    current_version_id: int | None
+
+
+class StoryboardRead(BaseModel):
+    panels: Annotated[list[PanelRead], Field(min_length=4, max_length=4)]
+
+
+class PanelPatch(StrictModel):
+    """合成前只允许修改台词，避免误改结构化分镜。"""
+
+    dialogue: Annotated[str, Field(max_length=2000)]
+
+
+class JobRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    panel_id: int
+    kind: str
+    status: str
+    attempts: int
+    error: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class PanelVersionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    panel_id: int
+    asset_id: int | None
+    model: str
+    prompt: str
+    status: str
+    error: str | None
+
+
+class JobCreated(BaseModel):
+    job_id: int
+    status: str
+
+
+class UsageRead(BaseModel):
+    calls: int
+    failures: int
+    cost: str

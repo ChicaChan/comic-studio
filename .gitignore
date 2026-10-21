@@ -1,0 +1,35 @@
+# Python 环境、缓存与构建产物。
+__pycache__/
+*.py[cod]
+.python-version.local
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node 环境与构建产物，锁文件保留入库。
+node_modules/
+*.tsbuildinfo
+coverage/
+
+# 密钥、SQLite 数据及运行时素材不得入库。
+.env
+.env.*
+!.env.example
+data/
+assets/
+uploads/
+renders/
+*.db
+*.db-*
+*.sqlite*
+
+# 编辑器与系统文件。
+.idea/
+.vscode/
+.DS_Store
+*.log

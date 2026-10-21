@@ -1,0 +1,55 @@
+x-backend: &backend-base
+  image: comic-studio-backend:local
+  build:
+    context: ..
+    dockerfile: backend/Dockerfile
+  env_file:
+    - ../.env
+  environment:
+    DATABASE_URL: sqlite+aiosqlite:////app/data/comic-studio.db
+  volumes:
+    - sqlite-data:/app/data
+    # 首次创建卷时从镜像复制已安装字体；渲染进程仅需读取。
+    - noto-fonts:/usr/share/fonts/opentype/noto:ro
+  restart: unless-stopped
+  init: true
+
+services:
+  backend:
+    <<: *backend-base
+    command:
+      - sh
+      - -c
+      - uv run --no-sync alembic upgrade head && exec uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    <<: *backend-base
+    # 独立进程从持久化 SQLite 队列原子领取任务。
+    command: ["uv", "run", "--no-sync", "python", "-m", "app.worker.main"]
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  sqlite-data:
+  noto-fonts:

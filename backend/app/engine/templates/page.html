@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+/* 固定画布和网格，排版完全取决于本地图片及台词。 */
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1600px; height: 1200px; overflow: hidden;
+    font-family: "Noto Sans CJK SC", sans-serif; }
+main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 24px;
+    width: 1600px; height: 1200px; background: white; }
+.panel { position: relative; border: 8px solid black; overflow: hidden; }
+.art { width: 100%; height: 100%; display: block; object-fit: cover; }
+.bubble { position: absolute; top: 24px; left: 24px; width: 340px; height: 160px;
+    background: white; border: 4px solid black; border-radius: 40px; padding: 18px; }
+.bubble::after { content: ""; position: absolute; left: 45px; bottom: -22px;
+    width: 26px; height: 26px; background: white; border-right: 4px solid black;
+    border-bottom: 4px solid black; transform: skewY(30deg); }
+.dialogue { width: 100%; height: 100%; font-size: 28px; line-height: 1.4;
+    white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; }
+.vertical { writing-mode: vertical-rl; }
+.truncated { position: absolute; bottom: 12px; right: 12px; padding: 6px 12px;
+    background: white; border: 2px solid black; font-size: 22px; }
+</style>
+</head>
+<body><main>
+{% for panel in panels %}
+<section class="panel">
+<img class="art" src="data:image/png;base64,{{ panel.image }}" alt="">
+{% if panel.dialogue %}
+<div class="bubble"><div class="dialogue{% if vertical %} vertical{% endif %}">{{ panel.dialogue }}</div></div>
+{% endif %}
+<span class="truncated" hidden>台词截断</span>
+</section>
+{% endfor %}
+</main></body>
+</html>

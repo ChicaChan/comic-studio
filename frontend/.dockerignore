@@ -1,0 +1,6 @@
+# 前端构建上下文不携带本地环境、缓存与密钥。
+node_modules
+dist
+.env
+.env.*
+*.tsbuildinfo
