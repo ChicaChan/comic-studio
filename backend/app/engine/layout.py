@@ -12,7 +12,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from app.core.config import settings
 from app.core.project_formats import CANVAS, Bubble, Layout
-from app.engine.bubble import check_bubbles
+from app.engine.bubble import DialogueOverflowError, check_bubbles
 
 _browser: Browser | None = None
 _playwright: Playwright | None = None
@@ -114,6 +114,8 @@ async def render_page(
     """将四张图和当前台词截图为所选版式的 PNG。"""
     if len(panels) != 4:
         raise ValueError("合成必须提供恰好四格")
+    if layout == "mobile" and len(title) > 16:
+        raise DialogueOverflowError("手机页标题限 16 字，请缩短项目标题或选择无标题画幅")
     browser = await ensure_browser()
     width, height = CANVAS[layout]
     context = await browser.new_context(
@@ -144,12 +146,6 @@ async def render_page(
         await page.locator("img").evaluate_all(
             "images => Promise.all(images.map(image => image.decode()))"
         )
-        if layout == "mobile" and await page.locator("header b").evaluate(
-            "el=>el.scrollWidth>el.clientWidth+2 || el.scrollHeight>180"
-        ):
-            from app.engine.bubble import DialogueOverflowError
-
-            raise DialogueOverflowError("标题过长，请缩短项目标题或选择无标题画幅")
         await check_bubbles(page, overflow)
         return await page.screenshot(type="png", animations="disabled", full_page=False)
     finally:

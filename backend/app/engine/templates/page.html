@@ -34,13 +34,13 @@ main { display:grid; grid-template-columns: repeat(2,1fr); grid-template-rows: r
     background: white; border: 2px solid black; font-size: 22px; }
 header { height:200px; display:flex; align-items:center; justify-content:center;
     background:#fffbef; gap:36px; padding:18px 34px 0; }
-header b { font-size:82px; font-weight:900; line-height:1.05; max-height:174px;
+header b { font-size:{{ 62 if title|length>8 else 82 }}px; font-weight:900; line-height:1.05; max-height:174px;
     overflow-wrap:anywhere; text-align:center; letter-spacing:4px;
     text-shadow:5px 5px #ffca61; }
 header i { flex:none; font-size:68px; color:#ff7558; transform:rotate(14deg); }
 .mobile { height:calc(100% - 200px); }
 .mobile .art { object-fit:cover; }
-.mobile .dialogue { font-size:40px; max-width:375px; max-height:170px; line-height:1.35; }
+.mobile .dialogue { font-size:40px; max-width:375px; max-height:202px; line-height:1.6; padding:2px; }
 .mobile .vertical { max-width:170px; max-height:332px; }
 .mobile .bubble { padding:12px 24px; }
 .mobile .bl, .mobile .tl { left:18px; }
