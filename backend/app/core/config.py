@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite+aiosqlite:///{REPOSITORY_ROOT / 'data/comic-studio.db'}"
     image_base_url: str = ""
     image_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
+    image_reference_mode: Literal["off", "edit"] = "off"
     image_model: str = ""
     image_provider: Literal["mock", "openai_compat"] = "mock"
     text_base_url: str = ""

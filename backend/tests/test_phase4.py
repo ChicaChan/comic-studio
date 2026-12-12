@@ -206,6 +206,13 @@ async def test_image_prompt_constraints_reach_mock_provider(owned, operation):
             files={"file": ("reference.png", png_bytes(), "image/png")},
         )
         assert uploaded.status_code == 201
+        assert (
+            await client.put(
+                f"/api/projects/{project_id}/characters/{character_id}/review",
+                headers=headers,
+                json={"asset_id": uploaded.json()["id"], "approved": True},
+            )
+        ).status_code == 200
     path = (
         f"/api/projects/{project_id}/generate"
         if operation == "batch"

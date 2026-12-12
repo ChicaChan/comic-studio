@@ -434,6 +434,8 @@ async def test_compose_real_png_dialogue_patch_and_asset_download(phase2, browse
     latest = f"/api/projects/{pid}/renders/latest"
     assert (await client.get(latest, headers=headers)).json() == {
         "asset_id": first.json()["id"],
+        "layout": "2x2",
+        "bubbles": ["auto"] * 4,
         "vertical": False,
         "overflow": "error",
     }
@@ -533,6 +535,13 @@ async def test_reference_edit_and_asset_owner_are_scoped_to_user_not_project_id(
         files={"file": ("reference.png", reference, "image/png")},
     )
     assert uploaded.status_code == 201
+    assert (
+        await client.put(
+            f"/api/projects/{project_id}/characters/{character_id}/review",
+            headers=headers,
+            json={"asset_id": uploaded.json()["id"], "approved": True},
+        )
+    ).status_code == 200
     async with factory() as db:
         panel = await db.scalar(select(Panel).where(Panel.project_id == project_id))
     response = await submit(client, headers, project_id, panel.id)

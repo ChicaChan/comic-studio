@@ -14,6 +14,7 @@ from app.api.creative import current_panels, lock_storyboard_write, set_panel_co
 from app.api.dependencies import CurrentUser, Database, OwnedProject
 from app.api.schemas import (
     AssetRead,
+    Composition,
     JobCreated,
     JobRead,
     PanelPatch,
@@ -24,7 +25,7 @@ from app.api.schemas import (
 )
 from app.core.config import settings
 from app.engine.bubble import DialogueOverflowError
-from app.engine.export import export_project
+from app.engine.export import export_project, render_snapshot
 from app.models import (
     Asset,
     Character,
@@ -92,9 +93,11 @@ async def new_job(project: Project, panel: Panel, key: str, kind: str, db) -> Ge
         )
     ).all()
     reference_id = next(
-        (character.reference_asset_id for character in characters if character.reference_asset_id),
+        (character.reference_asset_id for character in characters if character.approved),
         None,
     )
+    if settings.image_provider != "mock" and settings.image_reference_mode != "edit":
+        reference_id = None
     prompt = build_image_prompt(
         style=project.style,
         scene=panel.scene,
@@ -106,6 +109,9 @@ async def new_job(project: Project, panel: Panel, key: str, kind: str, db) -> Ge
             for character in characters
         ],
     )
+    if reference_id:
+        name = next(c.name for c in characters if c.approved)
+        prompt += f"\n仅参考输入图中「{name}」的外形与配色，按本格场景重新构图，勿照搬原图。"
     job = GenerationJob(
         project_id=project.id,
         panel_id=panel.id,
@@ -278,10 +284,13 @@ async def compose(
     db: Database,
     overflow: Literal["error", "truncate"] = "error",
     vertical: bool = False,
+    plan: Composition | None = None,
 ):
     panels = await current_panels(project.id, db)
     try:
-        return await export_project(db, project, panels, overflow=overflow, vertical=vertical)
+        return await export_project(
+            db, project, panels, overflow=overflow, vertical=vertical, plan=plan or Composition()
+        )
     except DialogueOverflowError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except ValueError as error:
@@ -308,16 +317,21 @@ async def latest_render(project: OwnedProject, db: Database):
     if render is None:
         return None
     data = render.layout_params
-    snapshot = [
-        {"version_id": panel.current_version_id, "dialogue": panel.dialogue} for panel in panels
-    ]
-    if data.get("panels") != snapshot:
+    if data.get("layout") == "mobile" and data.get("title") != project.title:
+        return None
+    if data.get("panels") != render_snapshot(panels):
         return None
     overflow = data.get("overflow")
     vertical = data.get("vertical")
     if overflow not in ("error", "truncate") or not isinstance(vertical, bool):
         return None
-    return SavedRenderRead(asset_id=render.asset_id, overflow=overflow, vertical=vertical)
+    return SavedRenderRead(
+        asset_id=render.asset_id,
+        overflow=overflow,
+        vertical=vertical,
+        layout=data.get("layout", "2x2"),
+        bubbles=data.get("bubbles", ["tl"] * len(panels)),
+    )
 
 
 @router.get("/assets/{asset_id}")

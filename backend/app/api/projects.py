@@ -4,7 +4,7 @@ from fastapi import APIRouter, Response
 from sqlalchemy import delete, select
 
 from app.api.dependencies import CurrentUser, Database, OwnedProject
-from app.api.schemas import ProjectCreate, ProjectPatch, ProjectRead
+from app.api.schemas import ProjectPatch, ProjectRead, StartProject
 from app.core.project_formats import PROJECT_FORMATS
 from app.models import Character, Page, Panel, Project
 
@@ -12,24 +12,26 @@ router = APIRouter(prefix="/api/projects")
 
 
 @router.post("", response_model=ProjectRead, status_code=201)
-async def create_project(body: ProjectCreate, db: Database, user: CurrentUser):
-    project = Project(owner_id=user.id, **body.model_dump())
+async def create_project(body: StartProject, db: Database, user: CurrentUser):
+    project = Project(owner_id=user.id, **body.model_dump(exclude={"pitch"}))
     db.add(project)
     await db.flush()
     spec = PROJECT_FORMATS[body.format]
     page = Page(project_id=project.id, index=0, layout=spec.layout)
     db.add(page)
     await db.flush()
+    if body.pitch:
+        db.add(Character(project_id=project.id, **body.pitch.character.model_dump()))
     db.add_all(
         Panel(
             project_id=project.id,
             page_id=page.id,
             index=index,
-            scene="",
-            action="",
-            expression="",
-            shot="",
-            dialogue="",
+            **(
+                body.pitch.panels[index].model_dump()
+                if body.pitch
+                else dict(scene="", action="", expression="", shot="", dialogue="")
+            ),
         )
         for index in range(spec.panel_count)
     )

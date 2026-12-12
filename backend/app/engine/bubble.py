@@ -29,7 +29,10 @@ async def check_bubbles(page: Page, overflow: Literal["error", "truncate"] = "er
             or dimensions["scrollWidth"] > dimensions["clientWidth"]
         ):
             if overflow == "error":
-                raise DialogueOverflowError(f"第 {index + 1} 个气泡台词超出容量")
+                number = await bubble.evaluate(
+                    "e => [...document.querySelectorAll('.panel')].indexOf(e.closest('.panel'))+1"
+                )
+                raise DialogueOverflowError(f"第 {number} 格气泡台词超出容量")
             await bubble.evaluate(
                 """element => {
                     element.style.overflow = 'hidden';

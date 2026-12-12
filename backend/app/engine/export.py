@@ -6,9 +6,22 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.schemas import Composition
+from app.core.project_formats import CANVAS, suggested_bubble
 from app.core.storage import store_png
 from app.engine.layout import PanelImage, render_page
 from app.models import Asset, PageRender, Panel, PanelVersion, Project
+
+
+def render_snapshot(panels: list[Panel]):
+    return [
+        {
+            "version_id": p.current_version_id,
+            "dialogue": p.dialogue,
+            **({"reply": p.reply} if p.reply else {}),
+        }
+        for p in panels
+    ]
 
 
 async def export_project(
@@ -18,6 +31,7 @@ async def export_project(
     *,
     overflow: Literal["error", "truncate"] = "error",
     vertical: bool = False,
+    plan: Composition,
 ) -> Asset:
     images = []
     for panel in panels:
@@ -34,8 +48,15 @@ async def export_project(
         )
         if asset is None:
             raise ValueError("四格必须全部具有成功的当前图像版本")
-        images.append(PanelImage(Path(asset.storage_path).read_bytes(), panel.dialogue))
-    data = await render_page(images, overflow=overflow, vertical=vertical)
+        bubble = plan.bubbles[panel.index]
+        if bubble == "auto":
+            bubble = suggested_bubble(panel.index, panel.shot)
+        images.append(
+            PanelImage(Path(asset.storage_path).read_bytes(), panel.dialogue, bubble, panel.reply)
+        )
+    data = await render_page(
+        images, overflow=overflow, vertical=vertical, layout=plan.layout, title=project.title
+    )
     asset = store_png(data, project.owner_id, "page_render")
     try:
         db.add(asset)
@@ -46,15 +67,13 @@ async def export_project(
                 page_id=panels[0].page_id,
                 asset_id=asset.id,
                 layout_params={
-                    "layout": "2x2",
-                    "width": 1600,
-                    "height": 1200,
+                    **plan.model_dump(),
+                    "width": CANVAS[plan.layout][0],
+                    "height": CANVAS[plan.layout][1],
                     "vertical": vertical,
                     "overflow": overflow,
-                    "panels": [
-                        {"version_id": panel.current_version_id, "dialogue": panel.dialogue}
-                        for panel in panels
-                    ],
+                    "title": project.title,
+                    "panels": render_snapshot(panels),
                 },
             )
         )

@@ -1,10 +1,13 @@
 """测试和本地开发使用的确定性图片 provider，不访问网络。"""
 
 from io import BytesIO
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from app.providers.base import ImageProvider
+from app.providers.demo_stories import SCROLL
+from app.providers.image_prompt import build_image_prompt
 
 
 def _size_tuple(size: tuple[int, int] | str) -> tuple[int, int]:
@@ -24,6 +27,14 @@ class FakeImageProvider(ImageProvider):
     async def generate(self, prompt: str, size: tuple[int, int] | str) -> bytes:
         dimensions = _size_tuple(size)
         self.calls.append({"kind": "generate", "prompt": prompt, "size": dimensions})
+        # Only exact visual matches use the fixed drawing. Dialogue is composited later.
+        for i, panel in enumerate(SCROLL["panels"]):
+            if dimensions == (768, 768) and prompt == build_image_prompt(
+                style=SCROLL["style"],
+                characters=[SCROLL["character"]],
+                **{k: v for k, v in panel.items() if k != "dialogue"},
+            ):
+                return (Path(__file__).parent / "samples" / f"scroll-{i}.png").read_bytes()
         image = Image.new("RGB", dimensions, self.color)
         draw = ImageDraw.Draw(image)
         font = ImageFont.load_default()
@@ -35,7 +46,8 @@ class FakeImageProvider(ImageProvider):
     async def edit(self, prompt: str, image: bytes, references: list[bytes]) -> bytes:
         self.calls.append({"kind": "edit", "prompt": prompt, "references": len(references)})
         with Image.open(BytesIO(image)) as source:
-            result = source.convert("RGB")
+            result = Image.new("RGB", source.size, self.color)
+            ImageDraw.Draw(result).text((10, 10), "MOCK EDIT", fill="black")
         output = BytesIO()
         result.save(output, format="PNG")
         return output.getvalue()

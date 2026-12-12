@@ -39,11 +39,22 @@ export function CharacterCard({
     mutationFn: (file: File) =>
       api.characters.upload(projectId, character.id, file),
     onSuccess: async () => {
-      setSaved("参考图已上传。");
+      setSaved("参考图待审核。请点开核对后批准。");
       await refresh();
     },
   });
-  const busy = update.isPending || remove.isPending || upload.isPending;
+  const review = useMutation({
+    mutationFn: () => api.characters.review(projectId, character),
+    onSuccess: async () => {
+      setSaved("");
+      await refresh();
+    },
+  });
+  const busy =
+    review.isPending ||
+    update.isPending ||
+    remove.isPending ||
+    upload.isPending;
 
   return (
     <article className="character-card">
@@ -54,6 +65,11 @@ export function CharacterCard({
         <div className="character-copy">
           <h3>{character.name}</h3>
           <p>{character.appearance_anchor}</p>
+          {character.reference_asset_id !== null && (
+            <strong className="text-sm">
+              {character.approved ? "已批准 · 全篇主参考" : "未批准"}
+            </strong>
+          )}
         </div>
         {character.reference_asset_id !== null ? (
           <AssetImage
@@ -83,6 +99,15 @@ export function CharacterCard({
               event.target.value = "";
             }}
           />
+          {character.reference_asset_id !== null && (
+            <Button
+              disabled={busy}
+              onClick={() => review.mutate()}
+              busy={review.isPending}
+            >
+              {character.approved ? "撤销批准" : "批准为主参考"}
+            </Button>
+          )}
           <Button
             variant="secondary"
             busy={upload.isPending}
@@ -122,6 +147,7 @@ export function CharacterCard({
         </div>
       </div>
       <div className="px-4">
+        <QueryError error={review.error} />
         <QueryError error={upload.error} />
         <QueryError error={remove.error} />
         {saved && (

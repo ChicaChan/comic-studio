@@ -8,11 +8,19 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    computed_field,
     field_validator,
     model_validator,
 )
 
-from app.core.project_formats import DEFAULT_PROJECT_FORMAT, PROJECT_FORMATS, ProjectFormatId
+from app.core.project_formats import (
+    DEFAULT_PROJECT_FORMAT,
+    PROJECT_FORMATS,
+    Bubble,
+    Layout,
+    ProjectFormatId,
+    suggested_bubble,
+)
 
 PANEL_COUNT = PROJECT_FORMATS[DEFAULT_PROJECT_FORMAT].panel_count
 
@@ -111,10 +119,16 @@ class CharacterPatch(StrictModel):
         return value
 
 
+class Review(StrictModel):
+    asset_id: int
+    approved: bool
+
+
 class CharacterRead(CharacterCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
     project_id: int
+    approved: bool
     reference_asset_id: int | None
 
 
@@ -130,7 +144,14 @@ class AssetRead(BaseModel):
     bytes: int
 
 
-class SavedRenderRead(BaseModel):
+class Composition(StrictModel):
+    layout: Layout = "2x2"
+    bubbles: Annotated[
+        list[Bubble | Literal["auto"]], Field(min_length=PANEL_COUNT, max_length=PANEL_COUNT)
+    ] = Field(default_factory=lambda: ["auto"] * PANEL_COUNT)
+
+
+class SavedRenderRead(Composition):
     asset_id: int
     overflow: Literal["error", "truncate"]
     vertical: bool
@@ -148,11 +169,12 @@ class InspirationResult(StrictModel):
 
 
 class PanelContent(StrictModel):
+    reply: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
     scene: NonEmpty
     action: NonEmpty
     expression: NonEmpty
     shot: Annotated[NonEmpty, Field(max_length=100)]
-    dialogue: Annotated[NonEmpty, Field(max_length=60)]
+    dialogue: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
 
 
 class StoryboardResult(StrictModel):
@@ -170,7 +192,13 @@ class PanelRead(BaseModel):
     expression: str
     shot: str
     dialogue: str
+    reply: str
     current_version_id: int | None
+
+    @computed_field
+    @property
+    def suggestion(self) -> Bubble:
+        return suggested_bubble(self.index, self.shot)
 
 
 class StoryboardRead(BaseModel):
@@ -184,6 +212,7 @@ class PanelPatch(StrictModel):
     action: Annotated[NonEmpty, Field(max_length=2000)] | None = None
     expression: Annotated[NonEmpty, Field(max_length=2000)] | None = None
     shot: Annotated[NonEmpty, Field(max_length=100)] | None = None
+    reply: Annotated[str, Field(max_length=60)] | None = None
     dialogue: Annotated[str, Field(max_length=2000)] | None = None
 
     @model_validator(mode="after")
@@ -229,3 +258,35 @@ class UsageRead(BaseModel):
     calls: int
     failures: int
     cost: str
+
+
+class PitchRequest(StrictModel):
+    material: Idea = ""
+    tone: Literal["日常", "脑洞"] = "脑洞"
+    batch: Annotated[int, Field(ge=0)] = 0
+    avoid: Annotated[list[Title], Field(max_length=6)] = Field(default_factory=list)
+
+
+class Pitch(StoryboardResult):
+    title: Annotated[NonEmpty, Field(max_length=32)]
+    mechanism: Annotated[NonEmpty, Field(max_length=24)]
+    opening: Annotated[NonEmpty, Field(max_length=64)]
+    conflict: Annotated[NonEmpty, Field(max_length=64)]
+    payoff: Annotated[NonEmpty, Field(max_length=64)]
+    character: CharacterCreate
+    style: Title
+
+
+class PitchResult(StrictModel):
+    pitches: Annotated[list[Pitch], Field(min_length=3, max_length=3)]
+
+    @model_validator(mode="after")
+    def distinct(self):
+        for attr in ("title", "mechanism", "payoff"):
+            if len({getattr(p, attr) for p in self.pitches}) != 3:
+                raise ValueError("三张选题须有不同的标题、喜剧逻辑和包袱")
+        return self
+
+
+class StartProject(ProjectCreate):
+    pitch: Pitch | None = None

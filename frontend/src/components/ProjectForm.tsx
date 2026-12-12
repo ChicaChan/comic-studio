@@ -28,7 +28,7 @@ export function ProjectForm({
     event.preventDefault();
     onSubmit(form);
   }
-  function field(key: keyof ProjectInput) {
+  function field(key: "title" | "genre" | "style" | "language") {
     return {
       value: form[key],
       onChange: (event: React.ChangeEvent<HTMLInputElement>) =>

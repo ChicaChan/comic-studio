@@ -14,3 +14,21 @@ class ProjectFormat:
 
 
 PROJECT_FORMATS = {DEFAULT_PROJECT_FORMAT: ProjectFormat(panel_count=4, layout="2x2")}
+
+
+Layout = Literal["mobile", "2x2", "focus", "strip"]
+Bubble = Literal["tl", "tr", "bl", "br"]
+CANVAS: dict[Layout, tuple[int, int]] = {
+    "mobile": (1080, 1440),
+    "2x2": (1600, 1200),
+    "focus": (1600, 1500),
+    "strip": (888, 3444),
+}
+
+
+def suggested_bubble(index: int, shot: str) -> Bubble:
+    if "靠左" in shot:
+        return "tr"
+    if "靠右" in shot:
+        return "tl"
+    return "tl" if index % 2 == 0 else "tr"

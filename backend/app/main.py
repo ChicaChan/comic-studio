@@ -52,6 +52,7 @@ async def healthz() -> dict[str, str]:
 async def studio_capabilities() -> dict[str, str]:
     """只公开演示开关，不向客户端提供凭证、URL 或模型信息。"""
     return {
+        "reference": "mock" if settings.image_provider == "mock" else settings.image_reference_mode,
         "text": "demo" if settings.text_provider == "mock" else "provider",
         "images": "demo" if settings.image_provider == "mock" else "provider",
     }

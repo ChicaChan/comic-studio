@@ -10,9 +10,9 @@ export function StudioModeNote() {
   if (!data || (data.images !== "demo" && data.text !== "demo")) return null;
   const note =
     data.images === "demo" && data.text === "demo"
-      ? "分镜和图片均为演示占位，仍可体验编辑、排版和下载。"
+      ? "使用预写脚本和占位图。《最后一条》原分镜配有固定插画，改字可试排，改画面不会生成新插画。"
       : data.images === "demo"
-        ? "图片为测试占位，分镜仍由已配置的文字服务生成。"
+        ? "图片为演示占位，分镜仍由已配置的文字服务生成。"
         : "分镜为演示样例，图片仍由已配置的图像服务生成。";
   return (
     <aside className="studio-mode-note" aria-label="当前生成模式">

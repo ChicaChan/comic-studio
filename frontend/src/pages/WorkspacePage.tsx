@@ -19,6 +19,7 @@ import {
   Section,
   Skeleton,
 } from "../components/ui";
+import { CompositionEditor } from "../components/CompositionEditor";
 import { ProjectForm } from "../components/ProjectForm";
 import { CharacterCard } from "../components/CharacterCard";
 import { GenerationCard } from "../components/GenerationCard";
@@ -32,12 +33,25 @@ import {
   type StudioStep,
 } from "../lib/projectFormats";
 
+function charactersReference(mode?: string) {
+  switch (mode) {
+    case "mock":
+      return "演示模式只模拟参考请求，不会按照片生成画面。";
+    case "edit":
+      return "已批准的主参考将发送给图片服务，用于后续出图和重绘。请逐格核对外形。";
+    case "off":
+      return "当前图片服务未启用参考编辑，仅使用文字描述，不发送参考图。";
+    default:
+      return "参考能力尚未确认。";
+  }
+}
 const panelFields = [
   "scene",
   "action",
   "expression",
   "shot",
   "dialogue",
+  "reply",
 ] as const;
 
 function changedPanelFields(
@@ -66,6 +80,12 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     queryFn: ({ signal }) => api.projects.get(projectId, signal),
   });
   const format = getProjectFormat(project.data?.format);
+  const capabilities = useQuery({
+    queryKey: ["studio-capabilities"],
+    queryFn: () => api.capabilities(),
+    staleTime: 60_000,
+  });
+  const reference = charactersReference(capabilities.data?.reference);
   const usage = useQuery({
     queryKey: keys.usage,
     queryFn: ({ signal }) => api.usage(signal),
@@ -100,7 +120,15 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     null,
   );
   const [notice, setNotice] = useState("");
-  const [selectedStep, setSelectedStep] = useState<StudioStep | null>(null);
+  const [selectedStep, setSelectedStep] = useState<StudioStep | null>(() =>
+    new URLSearchParams(window.location.search).has("review")
+      ? "storyboard"
+      : null,
+  );
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("review"))
+      window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   const stageHeading = useRef<HTMLHeadingElement>(null);
   const shouldFocusStage = useRef(false);
   const previousJobs = useRef(new Map<number, string>());
@@ -250,7 +278,9 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
   const renderKey = [
     "latest-render",
     projectId,
-    panelList.map(({ current_version_id, dialogue }) => [
+    project.data?.title,
+    panelList.map(({ current_version_id, dialogue, reply }) => [
+      reply,
       current_version_id,
       dialogue,
     ]),
@@ -261,13 +291,21 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     enabled: imagesReady && !imageBusy && stage === "export",
   });
   const saved = savedRender.data;
-  const composeOptions =
-    selectedOptions ?? saved ?? format.defaultComposeOptions;
+  const composeOptions = selectedOptions ??
+    saved ?? {
+      ...format.defaultComposeOptions,
+      layout:
+        (project.data?.title.length ?? 0) <= 16
+          ? ("mobile" as const)
+          : ("2x2" as const),
+    };
   const composeAsset =
     saved &&
     !imageBusy &&
     !hasDrafts &&
     saved.overflow === composeOptions.overflow &&
+    saved.layout === composeOptions.layout &&
+    saved.bubbles.every((bubble, i) => bubble === composeOptions.bubbles[i]) &&
     saved.vertical === composeOptions.vertical
       ? saved.asset_id
       : null;
@@ -311,6 +349,7 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
   }, [hasDrafts]);
 
   function openStep(step: StudioStep) {
+    setNotice("");
     if (stage !== step) shouldFocusStage.current = true;
     setSelectedStep(step);
   }
@@ -544,13 +583,15 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
         >
           <details className="studio-secondary">
             <summary>
-              角色设定 · 可选
+              角色与参考图 ·{" "}
+              {characters.data?.map((c) => c.name).join("、") || "可选"}
               {characters.data?.length
                 ? `（${characters.data.length} 位）`
                 : ""}
             </summary>
             <p className="field-note">
-              固定名字和外貌锚点，可上传不超过 10 MB 的 PNG 或 JPEG。
+              {reference} 上传 PNG 或 JPEG（≤10
+              MB）后核对并批准。全篇共用一张主参考，批准新图将替换原选择。修改角色或换图后须重新批准。
             </p>
             <QueryError error={characters.error} />
             {characters.isError && (
@@ -623,7 +664,7 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
           <Section
             step="02"
             title={`分镜（${format.panelCount} 格）`}
-            description="五项都可编辑。改台词不重绘；改画面描述只让对应格待重绘。"
+            description="改画面只重画对应格。台词可留空，叹号结尾自动强调。接话排在下方，改字不重绘。"
             action={
               <Button
                 onClick={() => {
@@ -716,6 +757,14 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
               </Button>
             }
           >
+            <p className="field-note mb-4">
+              {characters.data?.some((c) => c.approved)
+                ? "主参考 · " +
+                  characters.data.find((c) => c.approved)?.name +
+                  "。" +
+                  reference
+                : "暂无已批准的主参考。仅使用文字描述，可回到分镜上传参考图。"}
+            </p>
             {!readyPanels && (
               <div className="studio-draft-note">
                 先生成或填写完整分镜，再开始绘制画面。
@@ -813,6 +862,16 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
             title="合成与导出"
             description="使用当前选中的四格版本排版，并将台词合成为 PNG。"
           >
+            {imagesReady && (
+              <CompositionEditor
+                title={project.data.title}
+                projectId={projectId}
+                panels={panelList}
+                value={composeOptions}
+                change={setComposeOptions}
+                disabled={compose.isPending || savedRender.isFetching}
+              />
+            )}
             <div className="compose-controls">
               <label className="field">
                 <span>台词溢出处理</span>
@@ -843,13 +902,17 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
                     });
                   }}
                 />
-                <span>竖向排列</span>
+                <span>竖排对白</span>
               </label>
               <Button
                 onClick={() => compose.mutate()}
                 busy={compose.isPending}
                 disabled={
-                  !imagesReady || hasDrafts || imageBusy || creativeBusy
+                  !imagesReady ||
+                  hasDrafts ||
+                  imageBusy ||
+                  creativeBusy ||
+                  savedRender.isFetching
                 }
               >
                 合成整页

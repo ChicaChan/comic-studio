@@ -11,6 +11,7 @@ from playwright.async_api import Browser, Playwright, async_playwright
 from playwright.async_api import Error as PlaywrightError
 
 from app.core.config import settings
+from app.core.project_formats import CANVAS, Bubble, Layout
 from app.engine.bubble import check_bubbles
 
 _browser: Browser | None = None
@@ -26,6 +27,18 @@ _templates = Environment(
 class PanelImage:
     image: bytes
     dialogue: str
+    bubble: Bubble = "tl"
+    reply: str = ""
+
+    def balloons(self):
+        lines = [s.strip() for s in (self.dialogue, self.reply) if s.strip()]
+        corners = [self.bubble]
+        if len(lines) == 2:
+            corners = ["tl", "br"] if self.bubble.endswith("l") else ["tr", "bl"]
+        return [
+            {"line": line, "corner": corner, "loud": line.endswith(("！", "!"))}
+            for line, corner in zip(lines, corners, strict=False)
+        ]
 
 
 async def start_browser() -> Browser:
@@ -95,13 +108,16 @@ async def render_page(
     *,
     overflow: Literal["error", "truncate"] = "error",
     vertical: bool = False,
+    layout: Layout = "2x2",
+    title: str = "",
 ) -> bytes:
-    """将四张图和当前台词截图为固定 1600×1200 PNG。"""
+    """将四张图和当前台词截图为所选版式的 PNG。"""
     if len(panels) != 4:
         raise ValueError("合成必须提供恰好四格")
     browser = await ensure_browser()
+    width, height = CANVAS[layout]
     context = await browser.new_context(
-        viewport={"width": 1600, "height": 1200},
+        viewport={"width": width, "height": height},
         device_scale_factor=1,
         service_workers="block",
         offline=True,
@@ -115,17 +131,25 @@ async def render_page(
             panels=[
                 {
                     "image": base64.b64encode(panel.image).decode("ascii"),
-                    "dialogue": panel.dialogue,
+                    "balloons": panel.balloons(),
                 }
                 for panel in panels
             ],
             vertical=vertical,
+            layout=layout,
+            title=title,
         )
         await page.set_content(html, wait_until="load")
         await page.evaluate("document.fonts.ready")
         await page.locator("img").evaluate_all(
             "images => Promise.all(images.map(image => image.decode()))"
         )
+        if layout == "mobile" and await page.locator("header b").evaluate(
+            "el=>el.scrollWidth>el.clientWidth+2 || el.scrollHeight>180"
+        ):
+            from app.engine.bubble import DialogueOverflowError
+
+            raise DialogueOverflowError("标题过长，请缩短项目标题或选择无标题画幅")
         await check_bubbles(page, overflow)
         return await page.screenshot(type="png", animations="disabled", full_page=False)
     finally:

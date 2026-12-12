@@ -14,6 +14,7 @@ class Character(IdentityMixin, CreatedAtMixin, Base):
     project_id: Mapped[int] = mapped_column(
         ForeignKey("project.id"), index=True, comment="通过已鉴权项目限定角色查询范围"
     )
+    approved: Mapped[bool] = mapped_column(default=False, server_default="0")
     name: Mapped[str] = mapped_column(String(100), comment="角色名称")
     appearance_anchor: Mapped[str] = mapped_column(Text, comment="稳定外观描述，独立于当次提示词")
     reference_asset_id: Mapped[int | None] = mapped_column(

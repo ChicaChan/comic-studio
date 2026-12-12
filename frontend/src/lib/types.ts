@@ -11,7 +11,18 @@ export interface Token {
   token_type: string;
   expires_in: number;
 }
+export interface Pitch {
+  title: string;
+  mechanism: string;
+  opening: string;
+  conflict: string;
+  payoff: string;
+  character: CharacterInput;
+  style: string;
+  panels: PanelContent[];
+}
 export interface ProjectInput {
+  pitch?: Pitch;
   idea?: string;
   format?: import("./projectFormats").ProjectFormatId;
   title: string;
@@ -31,6 +42,7 @@ export interface CharacterInput {
 export interface Character extends CharacterInput {
   id: number;
   project_id: number;
+  approved: boolean;
   reference_asset_id: number | null;
 }
 export interface Asset {
@@ -58,10 +70,12 @@ export interface PanelContent {
   expression: string;
   shot: string;
   dialogue: string;
+  reply: string;
 }
 export interface Panel extends PanelContent {
   id: number;
   index: number;
+  suggestion: Corner;
   current_version_id: number | null;
 }
 export interface Storyboard {
@@ -99,7 +113,10 @@ export interface Usage {
   failures: number;
   cost: string;
 }
+export type Corner = "tl" | "tr" | "bl" | "br";
 export interface ComposeOptions {
+  layout: "mobile" | "2x2" | "focus" | "strip";
+  bubbles: readonly (Corner | "auto")[];
   overflow: "error" | "truncate";
   vertical: boolean;
 }
@@ -114,5 +131,6 @@ export type SavedRender = ComposeOptions & { asset_id: number };
 
 export interface StudioCapabilities {
   text: "demo" | "provider";
+  reference: "off" | "edit" | "mock";
   images: "demo" | "provider";
 }

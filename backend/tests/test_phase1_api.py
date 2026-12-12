@@ -386,7 +386,7 @@ async def test_first_project_accepts_idea_and_rejects_unsupported_formats(owned)
         "format": "four_panel",
     }
     public = await client.get("/api/studio/capabilities")
-    assert public.json() == {"text": "demo", "images": "demo"}
+    assert public.json() == {"text": "demo", "images": "demo", "reference": "mock"}
     created = await client.post("/api/projects", headers=headers, json=body)
     assert created.status_code == 201
     project = created.json()
@@ -419,9 +419,7 @@ async def test_inspiration_apply_storyboard_and_skill_injection(owned):
     generated = await client.post(f"/api/projects/{project_id}/storyboard", headers=headers)
     assert generated.status_code == 200 and len(generated.json()["panels"]) == 4
     for panel in generated.json()["panels"]:
-        assert all(
-            panel[key].strip() for key in ("scene", "action", "expression", "shot", "dialogue")
-        )
+        assert all(panel[key].strip() for key in ("scene", "action", "expression", "shot"))
         assert len(panel["dialogue"]) <= 60
     current = await client.get(f"/api/projects/{project_id}/storyboard", headers=headers)
     assert current.json() == generated.json()
@@ -429,7 +427,8 @@ async def test_inspiration_apply_storyboard_and_skill_injection(owned):
     assert skills[0]["name"] == "comic-panel-grammar"
     for call in provider.calls:
         assert skills[0]["content"] in call["system"]
-        assert "四格必须有一个反转" in call["system"]
+        assert "不强求反转" in call["system"]
+        assert "无声格用空字符串" in call["system"]
     context = json.loads(provider.calls[-1]["user"])
     assert context["beats"] == candidates[0]["beats"]
     assert context["characters"] == [{"name": "主角", "appearance_anchor": "红色围巾"}]

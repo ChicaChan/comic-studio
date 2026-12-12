@@ -13,6 +13,7 @@ import type {
   PanelVersion,
   Project,
   ProjectInput,
+  Pitch,
   SkillReference,
   SavedRender,
   Storyboard,
@@ -165,6 +166,14 @@ export const api = {
       apiFetch<void>(`${projectPath(id)}/characters/${characterId}`, {
         method: "DELETE",
       }),
+    review: (id: number, character: Character) =>
+      apiFetch<Character>(
+        projectPath(id) + "/characters/" + character.id + "/review",
+        json("PUT", {
+          asset_id: character.reference_asset_id,
+          approved: !character.approved,
+        }),
+      ),
     upload: (id: number, characterId: number, file: File) => {
       if (file.size > 10 * 1024 * 1024)
         return Promise.reject(
@@ -182,6 +191,12 @@ export const api = {
       );
     },
   },
+  pitches: (body: {
+    material: string;
+    tone: string;
+    batch: number;
+    avoid: string[];
+  }) => apiFetch<{ pitches: Pitch[] }>("/studio/pitches", json("POST", body)),
   inspiration: {
     generate: (id: number) =>
       apiFetch<InspirationResult>(`${projectPath(id)}/inspiration`, {
@@ -230,7 +245,7 @@ export const api = {
   compose: (id: number, options: ComposeOptions) =>
     apiFetch<Asset>(
       `${projectPath(id)}/compose?${new URLSearchParams({ overflow: options.overflow, vertical: String(options.vertical) })}`,
-      { method: "POST" },
+      json("POST", { layout: options.layout, bubbles: options.bubbles }),
     ),
   latestRender: (id: number, signal?: AbortSignal) =>
     apiFetch<SavedRender | null>(`${projectPath(id)}/renders/latest`, {

@@ -7,10 +7,10 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Response, UploadFile
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 
 from app.api.dependencies import Database, OwnedProject
-from app.api.schemas import AssetRead, CharacterCreate, CharacterPatch, CharacterRead
+from app.api.schemas import AssetRead, CharacterCreate, CharacterPatch, CharacterRead, Review
 from app.core.config import settings
 from app.models import Asset, Character, Project
 
@@ -53,6 +53,7 @@ async def update_character(
     db: Database,
 ):
     character = await find_character(character_id, project, db)
+    character.approved = False
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(character, field, value)
     await db.commit()
@@ -129,6 +130,7 @@ async def upload_reference(
         )
         db.add(asset)
         await db.flush()
+        character.approved = False
         character.reference_asset_id = asset.id
         await db.commit()
         return asset
@@ -138,3 +140,20 @@ async def upload_reference(
         raise
     finally:
         await file.close()
+
+
+@router.put("/{character_id}/review", response_model=CharacterRead)
+async def review_reference(character_id: int, body: Review, project: OwnedProject, db: Database):
+    await db.execute(text("BEGIN IMMEDIATE"))
+    character = await find_character(character_id, project, db)
+    if character.reference_asset_id != body.asset_id:
+        raise HTTPException(status_code=409, detail="参考图已更换，请刷新后核对")
+    if body.approved:
+        await db.execute(
+            update(Character)
+            .where(Character.project_id == project.id, Character.id != character_id)
+            .values(approved=False)
+        )
+    character.approved = body.approved
+    await db.commit()
+    return character

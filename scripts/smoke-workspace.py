@@ -45,6 +45,7 @@ def main():
             Path(output).mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(Path(output) / "漫画工坊-首页-桌面.png"))
         page.get_by_role("button", name="开始创作").click()
+        page.get_by_role("button", name="自己写").click()
         page.get_by_role("button", name="填入示例").click()
         expect(page.get_by_label("故事灵感")).not_to_have_value("")
         page.get_by_label("故事灵感").fill("一只猫在雨夜买了一张去海边的车票。")
@@ -102,6 +103,7 @@ def main():
         expect(page.get_by_text("只修改台词不会重绘底图", exact=False)).to_be_visible()
         assert len(page.request.get(job_url, headers=headers).json()) == 4
         steps.get_by_role("button", name=re.compile("导出")).click()
+        page.get_by_role("button", name=re.compile("经典四格")).click()
         page.get_by_role("button", name="合成整页").click()
         expect(page.get_by_role("heading", name="页面已合成")).to_be_visible(timeout=45_000)
         with page.expect_download() as download_info:

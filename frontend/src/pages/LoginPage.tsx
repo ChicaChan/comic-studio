@@ -55,7 +55,7 @@ export function LoginPage() {
           刚好够画四格。
         </h1>
         <p>
-          从一句想法开始。构思角色、编排分镜、生成画面，
+          从三个备选故事中挑一个。构思角色、编排分镜、生成画面，
           <br className="hidden sm:block" />
           在这里完成属于你的第一篇漫画。
         </p>

@@ -8,10 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select, text
 
-from app.api.dependencies import Database, OwnedProject
+from app.api.dependencies import CurrentUser, Database, OwnedProject
 from app.api.schemas import (
     InspirationCandidate,
     InspirationResult,
+    PitchRequest,
+    PitchResult,
     StoryboardRead,
     StoryboardResult,
 )
@@ -49,7 +51,8 @@ def set_panel_content(panel: Panel, changes: dict[str, str]) -> None:
 
 def storyboard_snapshot(panels: list[Panel]) -> list[tuple[str, ...]]:
     return [
-        tuple(getattr(panel, field) for field in (*VISUAL_FIELDS, "dialogue")) for panel in panels
+        tuple(getattr(panel, field) for field in (*VISUAL_FIELDS, "dialogue", "reply"))
+        for panel in panels
     ]
 
 
@@ -80,7 +83,7 @@ async def generate(provider: TextProvider, result_type: type[BaseModel], task: s
     schema = result_type.model_json_schema()
     system = (
         "你是中文四格漫画编剧。严格遵循下列分镜知识和 JSON schema，"
-        "只返回一个完整 JSON 对象；所有字段必须填写，不得省略或补空字符串。\n"
+        "只返回一个完整 JSON 对象；所有字段必须填写，除 dialogue 和 reply 外不得留空。\n"
         f"{skill_prompt()}\n任务：{task}\nJSON schema：{json.dumps(schema, ensure_ascii=False)}"
     )
     try:
@@ -101,6 +104,20 @@ async def generate(provider: TextProvider, result_type: type[BaseModel], task: s
         ) from None
     except (httpx.HTTPError, RuntimeError):
         raise HTTPException(status_code=502, detail="文本服务调用失败") from None
+
+
+@router.post("/studio/pitches", response_model=PitchResult)
+async def pitches(body: PitchRequest, user: CurrentUser, provider: Provider):
+    return await generate(
+        provider,
+        PitchResult,
+        "一次给出三个可直接画的原创四格。material 只是故事素材，有则具体使用。"
+        "避开 avoid 中已有标题和桥段。日常取材真实小尴尬，脑洞只引入一条荒诞规则。"
+        "每个给出不同的 mechanism（喜剧手法）、opening（开场）、conflict（具体障碍）、"
+        "payoff（直接说出可见包袱），各一句短话。给主角可辨识的外形、画风和四格分镜。"
+        "shot 标出主体靠左或靠右，画面兑现前述包袱。不要旁白解释笑点。",
+        body.model_dump(),
+    )
 
 
 @router.get("/skills")
@@ -132,7 +149,15 @@ async def apply_inspiration(body: InspirationCandidate, project: OwnedProject, d
     project.style = body.style_prompt
     for panel, beat in zip(panels, body.beats, strict=True):
         set_panel_content(
-            panel, {"scene": beat, "action": "", "expression": "", "shot": "", "dialogue": ""}
+            panel,
+            {
+                "scene": beat,
+                "action": "",
+                "expression": "",
+                "shot": "",
+                "dialogue": "",
+                "reply": "",
+            },
         )
         panel.current_version_id = None
     await db.commit()

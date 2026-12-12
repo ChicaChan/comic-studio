@@ -10,7 +10,7 @@ import {
   QueryError,
   Skeleton,
 } from "../components/ui";
-import { QuickStartForm } from "../components/QuickStartForm";
+import { PitchPicker } from "../components/PitchPicker";
 import {
   SampleComicDialog,
   sampleComic,
@@ -33,9 +33,9 @@ export function ProjectsPage() {
   });
   const create = useMutation({
     mutationFn: api.projects.create,
-    onSuccess: (project) => {
+    onSuccess: (project, input) => {
       void client.invalidateQueries({ queryKey: keys.projects });
-      navigate(`/p/${project.id}`);
+      navigate("/p/" + project.id + (input.pitch ? "?review" : ""));
     },
   });
   const remove = useMutation({
@@ -62,7 +62,7 @@ export function ProjectsPage() {
             做成一篇漫画。
           </h1>
           <p>
-            写一句故事，挑一个画风。从审分镜到改对白，最后导出可以分享的成品。
+            挑一个好笑的开场，或带上自己的故事。逐格改画面和对白，再把整篇带走。
           </p>
           <div className="studio-hero-actions">
             <Button onClick={startProject}>开始创作</Button>
@@ -98,9 +98,7 @@ export function ProjectsPage() {
         <Skeleton count={3} />
       ) : projects.data?.length === 0 ? (
         <EmptyState title="你的第一篇四格漫画，从这里开始">
-          <p>
-            还没有项目。用上方的「开始创作」写一个点子，或先用表单里的示例试一遍。
-          </p>
+          <p>还没有项目。点「开始创作」，空着手来，也有三篇故事可以挑。</p>
         </EmptyState>
       ) : (
         <div className="project-grid">
@@ -110,7 +108,7 @@ export function ProjectsPage() {
                 href={`/p/${project.id}`}
                 onClick={(event) => {
                   event.preventDefault();
-                  navigate(`/p/${project.id}`);
+                  navigate("/p/" + project.id);
                 }}
                 className="project-cover"
                 aria-label={`打开项目：${project.title}`}
@@ -134,7 +132,7 @@ export function ProjectsPage() {
                     href={`/p/${project.id}`}
                     onClick={(e) => {
                       e.preventDefault();
-                      navigate(`/p/${project.id}`);
+                      navigate("/p/" + project.id);
                     }}
                   >
                     {project.title}
@@ -182,7 +180,7 @@ export function ProjectsPage() {
             if (!create.isPending) setCreating(false);
           }}
         >
-          <QuickStartForm
+          <PitchPicker
             onSubmit={(data) => create.mutate(data)}
             busy={create.isPending}
             error={create.error}

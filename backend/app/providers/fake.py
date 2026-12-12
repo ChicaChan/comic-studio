@@ -1,8 +1,11 @@
 """仅供本地测试的确定性模型数据，不访问网络。"""
 
+import json
+from copy import deepcopy
 from typing import Any
 
 from app.providers.base import TextProvider
+from app.providers.demo_stories import DAILY, DREAM, sample_batch
 
 
 class FakeTextProvider(TextProvider):
@@ -14,32 +17,21 @@ class FakeTextProvider(TextProvider):
         self.calls.append({"system": system, "user": user, "schema": schema})
         if self.responses:
             return self.responses.pop(0)
+        context = json.loads(user or "{}")
+        batch = sample_batch(context.get("tone", "脑洞"), context.get("batch", 0))
+        if "pitches" in schema.get("properties", {}):
+            return {"pitches": deepcopy(batch)}
         if "candidates" in schema.get("properties", {}):
             return {
                 "candidates": [
-                    {
-                        "title": f"四格灵感 {index}",
-                        "logline": "一场误会以意外善意收尾。",
-                        "style_prompt": "明快的手绘线条",
-                        "beats": [
-                            "主角发现一封神秘来信",
-                            "朋友误以为是情书",
-                            "信中揭晓一张寻猫地图",
-                            "猫叼着地图上的钥匙回来",
-                        ],
-                    }
-                    for index in range(1, 4)
+                    dict(
+                        title=story["title"],
+                        logline=story["opening"] + story["conflict"],
+                        style_prompt=story["style"],
+                        beats=[p["action"] for p in story["panels"]],
+                    )
+                    for story in batch
                 ]
             }
-        return {
-            "panels": [
-                {
-                    "scene": f"场景 {index + 1}",
-                    "action": "主角查看来信",
-                    "expression": "疑惑地挑眉",
-                    "shot": ["远景", "中景", "近景", "特写"][index],
-                    "dialogue": "这是什么？",
-                }
-                for index in range(4)
-            ]
-        }
+        selected = next((s for s in DREAM + DAILY if s["title"] == context.get("title")), DAILY[1])
+        return {"panels": deepcopy(selected["panels"])}

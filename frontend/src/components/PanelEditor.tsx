@@ -7,6 +7,7 @@ const fieldLimits = {
   expression: 2000,
   shot: 100,
   dialogue: 2000,
+  reply: 60,
 };
 
 const fields: { key: keyof PanelContent; label: string }[] = [
@@ -84,12 +85,24 @@ export function PanelEditor({
                 expression: draft.expression,
                 shot: draft.shot,
                 dialogue: draft.dialogue,
+                reply: draft.reply,
                 [key]: event.target.value,
               })
             }
           />
         </label>
       ))}
+      <label className="field panel-field">
+        <span>接话 · 选填</span>
+        <input
+          value={draft.reply}
+          maxLength={60}
+          disabled={disabled}
+          aria-label={"第 " + (panel.index + 1) + " 格接话"}
+          placeholder="另一位角色说……"
+          onChange={(e) => onChange({ ...draft, reply: e.target.value })}
+        />
+      </label>
       {count > 60 && (
         <p className="field-note text-red-700">
           已超过 60 字，合成时可能发生台词溢出。

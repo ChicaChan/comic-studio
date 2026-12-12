@@ -20,7 +20,12 @@ export const DEFAULT_PROJECT_FORMAT = {
     { id: "images", title: "出图" },
     { id: "export", title: "导出" },
   ],
-  defaultComposeOptions: { overflow: "error", vertical: false },
+  defaultComposeOptions: {
+    overflow: "error",
+    vertical: false,
+    layout: "2x2",
+    bubbles: ["auto", "auto", "auto", "auto"],
+  },
 } as const satisfies ProjectFormat;
 
 export const PROJECT_FORMATS = {

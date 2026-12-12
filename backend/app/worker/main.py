@@ -5,6 +5,7 @@ import signal
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
@@ -133,7 +134,22 @@ class GenerationWorker:
             if reference is None:
                 data = await self.provider.generate(prompt, (768, 768))
             else:
-                data = await self.provider.edit(prompt, reference_data, [reference_data])
+                if settings.image_provider != "mock" and settings.image_reference_mode != "edit":
+                    await self._fail_or_retry(
+                        job_id, "参考图模式已关闭，请重新提交任务。", interrupted=True
+                    )
+                    return
+                try:
+                    data = await self.provider.edit(prompt, reference_data, [])
+                except httpx.HTTPStatusError as error:
+                    if error.response.status_code not in (400, 404, 405, 415, 422, 501):
+                        raise
+                    await self._fail_or_retry(
+                        job_id,
+                        "图像服务拒绝参考编辑，请检查服务能力或撤销批准后用文字重绘。",
+                        interrupted=True,
+                    )
+                    return
             # 即使是自定义 provider，也必须通过真实图像验证及统一裁切。
             data = crop_to_size(data, (768, 768))
             asset = store_png(data, owner_id, "panel")

@@ -3,34 +3,70 @@
 <head>
 <meta charset="utf-8">
 <style>
-/* 固定画布和网格，排版完全取决于本地图片及台词。 */
 * { box-sizing: border-box; }
-html, body { margin: 0; width: 1600px; height: 1200px; overflow: hidden;
-    font-family: "Noto Sans CJK SC", sans-serif; }
-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 24px;
-    width: 1600px; height: 1200px; background: white; }
-.panel { position: relative; border: 8px solid black; overflow: hidden; }
-.art { width: 100%; height: 100%; display: block; object-fit: cover; }
-.bubble { position: absolute; top: 24px; left: 24px; width: 340px; height: 160px;
-    background: white; border: 4px solid black; border-radius: 40px; padding: 18px; }
-.bubble::after { content: ""; position: absolute; left: 45px; bottom: -22px;
-    width: 26px; height: 26px; background: white; border-right: 4px solid black;
-    border-bottom: 4px solid black; transform: skewY(30deg); }
-.dialogue { width: 100%; height: 100%; font-size: 28px; line-height: 1.4;
-    white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; }
-.vertical { writing-mode: vertical-rl; }
+html, body, main { margin: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: "Noto Sans CJK SC", sans-serif; color: #14233b; }
+main { display:grid; grid-template-columns: repeat(2,1fr); grid-template-rows: repeat(2,1fr);
+    background: #fffbef; gap:18px; padding:24px; }
+.focus { grid-template-columns: repeat(12,1fr); grid-template-rows: 46fr 54fr; }
+.focus .panel { grid-column: span 6; }
+.focus .panel:nth-child(3) { grid-column:span 5; }
+.focus .panel:last-child { grid-column:span 7; }
+.strip { grid-template-columns: 1fr; grid-template-rows: repeat(4,1fr); gap:24px; }
+.panel { position:relative; border:7px solid #16233c; overflow:hidden; min-height:0; min-width:0; }
+.art { width:100%; height:100%; display:block; object-fit:cover; }
+.bubble { position:absolute; padding:16px 30px; background:#fffef8;
+    border:5px solid; border-radius:50px; box-shadow: 3px 4px 0 #14233b70; }
+.tl, .tr { top:26px; }
+.bl, .br { bottom:26px; }
+.tl, .bl { left:26px; }
+.tr, .br { right:26px; }
+.bubble::after { content:""; position:absolute; width:26px; height:26px;
+    background:#fffef8; border-right:5px solid; border-bottom:5px solid;
+    bottom:-17px; left:55%; transform:skewY(35deg); }
+.tr::after, .br::after { left:30%; transform:scaleX(-1) skewY(35deg); }
+.bl::after, .br::after { bottom:auto; top:-17px; scale:1 -1; }
+.dialogue { position:relative; z-index:1; width:max-content; max-width:440px; max-height:196px;
+    font-size:34px; line-height:1.4; font-weight:700; text-align:center;
+    white-space:pre-wrap; overflow-wrap:anywhere; overflow:hidden; }
+.vertical { writing-mode:vertical-rl; height:max-content; max-height:352px; max-width:196px; }
 .truncated { position: absolute; bottom: 12px; right: 12px; padding: 6px 12px;
     background: white; border: 2px solid black; font-size: 22px; }
+header { height:200px; display:flex; align-items:center; justify-content:center;
+    background:#fffbef; gap:36px; padding:18px 34px 0; }
+header b { font-size:82px; font-weight:900; line-height:1.05; max-height:174px;
+    overflow-wrap:anywhere; text-align:center; letter-spacing:4px;
+    text-shadow:5px 5px #ffca61; }
+header i { flex:none; font-size:68px; color:#ff7558; transform:rotate(14deg); }
+.mobile { height:calc(100% - 200px); }
+.mobile .art { object-fit:cover; }
+.mobile .dialogue { font-size:40px; max-width:375px; max-height:170px; line-height:1.35; }
+.mobile .vertical { max-width:170px; max-height:332px; }
+.mobile .bubble { padding:12px 24px; }
+.mobile .bl, .mobile .tl { left:18px; }
+.mobile .br, .mobile .tr { right:18px; }
+.loud { border-color:transparent; box-shadow:none; background:transparent;
+    --spikes:polygon(0 45%,8% 37%,3% 10%,20% 16%,26% 0,34% 11%,48% 1%,58% 12%,72% 0,80% 15%,97% 6%,93% 35%,100% 50%,94% 60%,98% 90%,80% 81%,75% 100%,64% 87%,52% 99%,41% 88%,27% 99%,22% 84%,3% 92%,8% 65%); }
+.loud::before, .bubble.loud::after { content:""; position:absolute; inset:-20px -14px;
+    width:auto; height:auto; background:#142341; clip-path:var(--spikes);
+    border:0; transform:none; scale:1; }
+.bubble.loud::after { inset:-12px -6px; background:#ffdf58; }
+.loud .dialogue { font-weight:900; }
+.mobile .loud .dialogue { max-width:345px; }
+.panel:has(.bubble + .bubble) .vertical { max-height:190px; }
 </style>
 </head>
-<body><main>
+<body>
+{% if layout == "mobile" %}
+<header><i>✦</i><b>{{ title }}</b><i>✦</i></header>
+{% endif %}
+<main class="{{ layout }}">
 {% for panel in panels %}
 <section class="panel">
 <img class="art" src="data:image/png;base64,{{ panel.image }}" alt="">
-{% if panel.dialogue %}
-<div class="bubble"><div class="dialogue{% if vertical %} vertical{% endif %}">{{ panel.dialogue }}</div></div>
-{% endif %}
+{% for b in panel.balloons %}
+<div class="bubble {{ b.corner }}{% if b.loud %} loud{% endif %}"><div class="dialogue{% if vertical %} vertical{% endif %}">{{ b.line }}</div></div>
+{% endfor %}
 <span class="truncated" hidden>台词截断</span>
 </section>
 {% endfor %}

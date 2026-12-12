@@ -48,6 +48,7 @@ class Panel(IdentityMixin, CreatedAtMixin, Base):
     expression: Mapped[str] = mapped_column(Text, comment="表情描述")
     shot: Mapped[str] = mapped_column(String(100), comment="镜头描述")
     dialogue: Mapped[str] = mapped_column(Text, comment="独立台词，未来由排版引擎叠加")
+    reply: Mapped[str] = mapped_column(Text, default="", server_default="")
     current_version_id: Mapped[int | None] = mapped_column(
         Integer, index=True, comment="只允许指向本格历史，切换指针即可回滚"
     )
