@@ -1,0 +1,70 @@
+import type { ComposeOptions, Panel } from "./types";
+
+export type StudioStep = "idea" | "storyboard" | "images" | "export";
+
+interface ProjectFormat {
+  readonly id: string;
+  readonly label: string;
+  readonly panelCount: number;
+  readonly steps: readonly { id: StudioStep; title: string }[];
+  readonly defaultComposeOptions: Readonly<ComposeOptions>;
+}
+
+export const DEFAULT_PROJECT_FORMAT = {
+  id: "four_panel",
+  label: "四格漫画",
+  panelCount: 4,
+  steps: [
+    { id: "idea", title: "灵感" },
+    { id: "storyboard", title: "分镜" },
+    { id: "images", title: "出图" },
+    { id: "export", title: "导出" },
+  ],
+  defaultComposeOptions: { overflow: "error", vertical: false },
+} as const satisfies ProjectFormat;
+
+export const PROJECT_FORMATS = {
+  [DEFAULT_PROJECT_FORMAT.id]: DEFAULT_PROJECT_FORMAT,
+} as const;
+
+export type ProjectFormatId = keyof typeof PROJECT_FORMATS;
+
+// Only legacy records may omit the format. Never reinterpret a newer format.
+export function getProjectFormat(id: string = DEFAULT_PROJECT_FORMAT.id) {
+  if (!Object.prototype.hasOwnProperty.call(PROJECT_FORMATS, id)) {
+    throw new Error(`当前版本不支持此项目格式：${id}`);
+  }
+  return PROJECT_FORMATS[id as ProjectFormatId];
+}
+
+export function getStoryboardProgress(
+  panels: readonly Panel[],
+  format: ProjectFormat = DEFAULT_PROJECT_FORMAT,
+) {
+  const complete =
+    panels.length === format.panelCount &&
+    new Set(panels.map(({ index }) => index)).size === format.panelCount &&
+    panels.every(
+      ({ index }) =>
+        Number.isInteger(index) && index >= 0 && index < format.panelCount,
+    );
+  const readyPanels =
+    complete &&
+    panels.every(
+      ({ scene, action, expression, shot }) =>
+        scene.trim() && action.trim() && expression.trim() && shot.trim(),
+    );
+  const renderedCount = panels.filter(
+    (panel) => panel.current_version_id !== null,
+  ).length;
+  const hasBeats = panels.some((panel) => panel.scene.trim());
+  const imagesReady = complete && renderedCount === format.panelCount;
+  const suggestedStep: StudioStep = imagesReady
+    ? "export"
+    : readyPanels
+      ? "images"
+      : hasBeats
+        ? "storyboard"
+        : "idea";
+  return { readyPanels, renderedCount, hasBeats, imagesReady, suggestedStep };
+}

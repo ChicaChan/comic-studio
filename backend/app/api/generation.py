@@ -10,7 +10,7 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select, text
 
-from app.api.creative import current_panels
+from app.api.creative import current_panels, lock_storyboard_write, set_panel_content
 from app.api.dependencies import CurrentUser, Database, OwnedProject
 from app.api.schemas import (
     AssetRead,
@@ -19,12 +19,22 @@ from app.api.schemas import (
     PanelPatch,
     PanelRead,
     PanelVersionRead,
+    SavedRenderRead,
     UsageRead,
 )
 from app.core.config import settings
 from app.engine.bubble import DialogueOverflowError
 from app.engine.export import export_project
-from app.models import Asset, Character, GenerationJob, Panel, PanelVersion, Project, User
+from app.models import (
+    Asset,
+    Character,
+    GenerationJob,
+    PageRender,
+    Panel,
+    PanelVersion,
+    Project,
+    User,
+)
 from app.providers.image_prompt import build_image_prompt
 
 router = APIRouter(prefix="/api")
@@ -179,17 +189,8 @@ async def generate_project(project: OwnedProject, db: Database, idempotency_key:
         if existing:
             result = [JobCreated(job_id=job.id, status=job.status) for job in existing]
         else:
-            successful = set(
-                (
-                    await db.scalars(
-                        select(PanelVersion.panel_id).where(
-                            PanelVersion.project_id == project.id,
-                            PanelVersion.status == "succeeded",
-                        )
-                    )
-                ).all()
-            )
-            pending = [panel for panel in panels if panel.id not in successful]
+            # 只跳过当前选中的图。旧图还在历史中，不代表修改后的分镜已完成。
+            pending = [panel for panel in panels if panel.current_version_id is None]
             await quota_check(project.owner_id, len(pending), db)
             jobs = [await new_job(project, panel, keys[panel.id], "panel", db) for panel in pending]
             await db.flush()
@@ -248,11 +249,10 @@ async def select_version(project: OwnedProject, panel_id: int, version_id: int, 
 
 
 @router.patch("/projects/{project_id}/panels/{panel_id}", response_model=PanelRead)
-async def update_panel_dialogue(
-    project: OwnedProject, panel_id: int, body: PanelPatch, db: Database
-):
+async def update_panel(project: OwnedProject, panel_id: int, body: PanelPatch, db: Database):
+    await lock_storyboard_write(project.id, db, panel_id=panel_id)
     panel = await find_panel(panel_id, project, db)
-    panel.dialogue = body.dialogue
+    set_panel_content(panel, body.model_dump(exclude_unset=True))
     await db.commit()
     return panel
 
@@ -286,6 +286,38 @@ async def compose(
         raise HTTPException(status_code=422, detail=str(error)) from None
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@router.get("/projects/{project_id}/renders/latest", response_model=SavedRenderRead | None)
+async def latest_render(project: OwnedProject, db: Database):
+    """仅恢复与当前四格画面及台词一致的最后一张成品。"""
+    panels = await current_panels(project.id, db)
+    if any(panel.current_version_id is None for panel in panels):
+        return None
+    render = await db.scalar(
+        select(PageRender)
+        .join(Asset, Asset.id == PageRender.asset_id)
+        .where(
+            PageRender.project_id == project.id,
+            PageRender.page_id == panels[0].page_id,
+            Asset.owner_id == project.owner_id,
+        )
+        .order_by(PageRender.id.desc())
+        .limit(1)
+    )
+    if render is None:
+        return None
+    data = render.layout_params
+    snapshot = [
+        {"version_id": panel.current_version_id, "dialogue": panel.dialogue} for panel in panels
+    ]
+    if data.get("panels") != snapshot:
+        return None
+    overflow = data.get("overflow")
+    vertical = data.get("vertical")
+    if overflow not in ("error", "truncate") or not isinstance(vertical, bool):
+        return None
+    return SavedRenderRead(asset_id=render.asset_id, overflow=overflow, vertical=vertical)
 
 
 @router.get("/assets/{asset_id}")

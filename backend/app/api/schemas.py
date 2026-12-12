@@ -1,12 +1,24 @@
 """接口输入与模型输出各自严格校验，不以默认值修补模型缺项。"""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from app.core.project_formats import DEFAULT_PROJECT_FORMAT, PROJECT_FORMATS, ProjectFormatId
+
+PANEL_COUNT = PROJECT_FORMATS[DEFAULT_PROJECT_FORMAT].panel_count
 
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Title = Annotated[NonEmpty, Field(max_length=255)]
+Idea = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
 class StrictModel(BaseModel):
@@ -54,6 +66,8 @@ class TokenRead(BaseModel):
 
 class ProjectCreate(StrictModel):
     title: Title
+    idea: Idea = ""
+    format: ProjectFormatId = DEFAULT_PROJECT_FORMAT
     genre: Annotated[NonEmpty, Field(max_length=100)]
     style: Title
     language: Annotated[NonEmpty, Field(max_length=32)] = "zh-CN"
@@ -61,11 +75,12 @@ class ProjectCreate(StrictModel):
 
 class ProjectPatch(StrictModel):
     title: Title | None = None
+    idea: Idea | None = None
     genre: Annotated[NonEmpty, Field(max_length=100)] | None = None
     style: Title | None = None
     language: Annotated[NonEmpty, Field(max_length=32)] | None = None
 
-    @field_validator("title", "genre", "style", "language")
+    @field_validator("title", "idea", "genre", "style", "language")
     @classmethod
     def reject_null(cls, value):
         if value is None:
@@ -115,11 +130,17 @@ class AssetRead(BaseModel):
     bytes: int
 
 
+class SavedRenderRead(BaseModel):
+    asset_id: int
+    overflow: Literal["error", "truncate"]
+    vertical: bool
+
+
 class InspirationCandidate(StrictModel):
     title: Title
     logline: NonEmpty
     style_prompt: Title
-    beats: Annotated[list[NonEmpty], Field(min_length=4, max_length=4)]
+    beats: Annotated[list[NonEmpty], Field(min_length=PANEL_COUNT, max_length=PANEL_COUNT)]
 
 
 class InspirationResult(StrictModel):
@@ -135,7 +156,7 @@ class PanelContent(StrictModel):
 
 
 class StoryboardResult(StrictModel):
-    panels: Annotated[list[PanelContent], Field(min_length=4, max_length=4)]
+    panels: Annotated[list[PanelContent], Field(min_length=PANEL_COUNT, max_length=PANEL_COUNT)]
 
 
 class PanelRead(BaseModel):
@@ -153,13 +174,25 @@ class PanelRead(BaseModel):
 
 
 class StoryboardRead(BaseModel):
-    panels: Annotated[list[PanelRead], Field(min_length=4, max_length=4)]
+    panels: Annotated[list[PanelRead], Field(min_length=PANEL_COUNT, max_length=PANEL_COUNT)]
 
 
 class PanelPatch(StrictModel):
-    """合成前只允许修改台词，避免误改结构化分镜。"""
+    """允许单格修改；仅修改台词时保留底图。"""
 
-    dialogue: Annotated[str, Field(max_length=2000)]
+    scene: Annotated[NonEmpty, Field(max_length=2000)] | None = None
+    action: Annotated[NonEmpty, Field(max_length=2000)] | None = None
+    expression: Annotated[NonEmpty, Field(max_length=2000)] | None = None
+    shot: Annotated[NonEmpty, Field(max_length=100)] | None = None
+    dialogue: Annotated[str, Field(max_length=2000)] | None = None
+
+    @model_validator(mode="after")
+    def require_values(self):
+        if not self.model_fields_set or any(
+            getattr(self, key) is None for key in self.model_fields_set
+        ):
+            raise ValueError("至少提供一个字段，且不能为 null")
+        return self
 
 
 class JobRead(BaseModel):

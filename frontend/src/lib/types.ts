@@ -12,6 +12,8 @@ export interface Token {
   expires_in: number;
 }
 export interface ProjectInput {
+  idea?: string;
+  format?: import("./projectFormats").ProjectFormatId;
   title: string;
   genre: string;
   style: string;
@@ -106,4 +108,11 @@ export interface SkillReference {
   name: string;
   description: string;
   content: string;
+}
+
+export type SavedRender = ComposeOptions & { asset_id: number };
+
+export interface StudioCapabilities {
+  text: "demo" | "provider";
+  images: "demo" | "provider";
 }

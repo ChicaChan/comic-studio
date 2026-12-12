@@ -10,10 +10,18 @@ import {
   QueryError,
   Skeleton,
 } from "../components/ui";
-import { ProjectForm } from "../components/ProjectForm";
+import { QuickStartForm } from "../components/QuickStartForm";
+import {
+  SampleComicDialog,
+  sampleComic,
+  sampleComicDescription,
+} from "../components/SampleComic";
+import { StudioModeNote } from "../components/StudioModeNote";
+import { getProjectFormat } from "../lib/projectFormats";
 
 export function ProjectsPage() {
   const [creating, setCreating] = useState(false);
+  const [showSample, setShowSample] = useState(false);
   const [deleting, setDeleting] = useState<{
     id: number;
     title: string;
@@ -37,29 +45,47 @@ export function ProjectsPage() {
       void client.invalidateQueries({ queryKey: keys.projects });
     },
   });
+  function startProject() {
+    create.reset();
+    setShowSample(false);
+    setCreating(true);
+  }
+
   return (
     <main className="page-container">
-      <div className="page-title">
-        <div>
-          <span className="eyebrow">创作书架</span>
-          <h1>
-            我的漫画项目<span className="title-dot">.</span>
+      <section className="studio-hero" aria-labelledby="studio-hero-title">
+        <div className="studio-hero-copy">
+          <span className="studio-hero-kicker">漫画工坊 · 创作台</span>
+          <h1 id="studio-hero-title">
+            把一个点子，
+            <br />
+            做成一篇漫画。
           </h1>
-          <p>每一个故事，都从一个灵感开始。</p>
+          <p>
+            写一句故事，挑一个画风。从审分镜到改对白，最后导出可以分享的成品。
+          </p>
+          <div className="studio-hero-actions">
+            <Button onClick={startProject}>开始创作</Button>
+            <Button variant="secondary" onClick={() => setShowSample(true)}>
+              先看成品示例
+            </Button>
+          </div>
         </div>
-        <Button
-          onClick={() => {
-            create.reset();
-            setCreating(true);
-          }}
-        >
-          ＋ 新建项目
-        </Button>
-      </div>
-      <div className="shelf-line">
-        <span>所有项目</span>
+        <figure className="studio-hero-art">
+          <img
+            src={sampleComic}
+            width={1100}
+            height={825}
+            alt={sampleComicDescription}
+          />
+          <figcaption>项目真实样张 · 保存前可以逐格改图或改字</figcaption>
+        </figure>
+      </section>
+      <StudioModeNote />
+      <div className="studio-library-header">
+        <h2>作品书架</h2>
         <span>
-          {projects.data ? `${projects.data.length} 个故事` : "加载中…"}
+          {projects.data ? `${projects.data.length} 个项目` : "正在读取项目"}
         </span>
       </div>
       <QueryError error={projects.error} />
@@ -72,10 +98,9 @@ export function ProjectsPage() {
         <Skeleton count={3} />
       ) : projects.data?.length === 0 ? (
         <EmptyState title="你的第一篇四格漫画，从这里开始">
-          <p>新建一个项目，选好题材和画风，让工坊陪你把灵感变成画面。</p>
-          <Button className="mt-5" onClick={() => setCreating(true)}>
-            ＋ 创建第一个项目
-          </Button>
+          <p>
+            还没有项目。用上方的「开始创作」写一个点子，或先用表单里的示例试一遍。
+          </p>
         </EmptyState>
       ) : (
         <div className="project-grid">
@@ -101,7 +126,9 @@ export function ProjectsPage() {
                 </span>
               </a>
               <div className="p-5">
-                <span className="genre-tag">{project.genre}</span>
+                <span className="genre-tag">
+                  {getProjectFormat(project.format).label} · {project.genre}
+                </span>
                 <h2 className="mt-3">
                   <a
                     href={`/p/${project.id}`}
@@ -142,18 +169,23 @@ export function ProjectsPage() {
           ))}
         </div>
       )}
+      {showSample && (
+        <SampleComicDialog
+          onClose={() => setShowSample(false)}
+          onCreate={startProject}
+        />
+      )}
       {creating && (
         <Modal
-          title="开启一个新故事"
+          title={`新建${getProjectFormat().label}`}
           onClose={() => {
             if (!create.isPending) setCreating(false);
           }}
         >
-          <ProjectForm
+          <QuickStartForm
             onSubmit={(data) => create.mutate(data)}
             busy={create.isPending}
             error={create.error}
-            submitLabel="创建项目，进入工坊"
           />
         </Modal>
       )}

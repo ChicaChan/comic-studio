@@ -164,7 +164,7 @@ def test_upgrade_and_downgrade_preserve_users_and_references(tmp_path):
         )
         connection.execute("UPDATE panel SET current_version_id=1 WHERE id=1")
         before = snapshot(connection)
-    migrate("upgrade", "head")
+    migrate("upgrade", "0002")
     with sqlite3.connect(database) as connection:
         assert snapshot(connection) == before
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []

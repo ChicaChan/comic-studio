@@ -1,6 +1,14 @@
 import type { Panel, PanelContent } from "../lib/types";
 import { Button } from "./ui";
 
+const fieldLimits = {
+  scene: 2000,
+  action: 2000,
+  expression: 2000,
+  shot: 100,
+  dialogue: 2000,
+};
+
 const fields: { key: keyof PanelContent; label: string }[] = [
   { key: "scene", label: "场景" },
   { key: "action", label: "动作" },
@@ -28,6 +36,15 @@ export function PanelEditor({
 }) {
   // 使用 Unicode 码点计数，与后端 Python 的字符长度保持一致。
   const count = Array.from(draft.dialogue).length;
+  const invalid =
+    fields.some(
+      ({ key }) =>
+        (key !== "dialogue" && !draft[key].trim()) ||
+        Array.from(draft[key].trim()).length > fieldLimits[key],
+    ) || count > fieldLimits.dialogue;
+  const visualDirty = fields.some(
+    ({ key }) => key !== "dialogue" && draft[key].trim() !== panel[key],
+  );
   return (
     <article className="panel-editor">
       <div className="panel-head">
@@ -53,11 +70,12 @@ export function PanelEditor({
           <textarea
             rows={key === "shot" ? 1 : 2}
             value={draft[key]}
-            readOnly={key !== "dialogue"}
             disabled={disabled}
             aria-label={`第 ${panel.index + 1} 格${label}`}
             placeholder={
-              key === "dialogue" ? "输入这一格的台词" : "生成分镜后显示"
+              key === "dialogue"
+                ? "输入这一格的台词（可留空）"
+                : `填写这一格的${label}`
             }
             onChange={(event) =>
               onChange({
@@ -81,13 +99,20 @@ export function PanelEditor({
         variant="secondary"
         onClick={() => onSave(draft)}
         busy={saving}
-        disabled={disabled || !dirty}
+        disabled={disabled || !dirty || invalid}
       >
-        保存本格台词
+        保存这一格
       </Button>
-      <p className="field-note">
-        当前接口仅允许保存台词，场景、动作、表情和镜头由分镜生成。
-      </p>
+      {dirty && invalid && (
+        <p className="field-note text-red-700">
+          场景、动作、表情和镜头不能留空。镜头限 100 字，其它字段限 2,000 字。
+        </p>
+      )}
+      {visualDirty && panel.current_version_id !== null && (
+        <p className="field-note">
+          画面描述改动后，这格需要重新出图。原图保留在版本历史。
+        </p>
+      )}
     </article>
   );
 }

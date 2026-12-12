@@ -6,7 +6,7 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.api.dependencies import Database, OwnedProject
 from app.api.schemas import (
@@ -15,7 +15,8 @@ from app.api.schemas import (
     StoryboardRead,
     StoryboardResult,
 )
-from app.models import Character, Page, Panel
+from app.core.project_formats import PROJECT_FORMATS
+from app.models import Character, GenerationJob, Page, Panel, Project
 from app.providers import get_text_provider
 from app.providers.base import TextProvider
 from app.skills.loader import load_skills, skill_prompt
@@ -24,7 +25,39 @@ router = APIRouter(prefix="/api")
 Provider = Annotated[TextProvider, Depends(get_text_provider)]
 
 
+VISUAL_FIELDS = ("scene", "action", "expression", "shot")
+
+
+async def lock_storyboard_write(project_id: int, db, panel_id: int | None = None) -> None:
+    """写锁内阻止正在使用旧分镜的画面任务与分镜修改交叉。"""
+    await db.execute(text("BEGIN IMMEDIATE"))
+    query = select(GenerationJob.id).where(
+        GenerationJob.project_id == project_id, GenerationJob.status.in_(("queued", "running"))
+    )
+    if panel_id is not None:
+        query = query.where(GenerationJob.panel_id == panel_id)
+    if await db.scalar(query.limit(1)) is not None:
+        raise HTTPException(status_code=409, detail="有画面任务正在运行，请等任务结束后再修改分镜")
+
+
+def set_panel_content(panel: Panel, changes: dict[str, str]) -> None:
+    if any(field in changes and getattr(panel, field) != changes[field] for field in VISUAL_FIELDS):
+        panel.current_version_id = None
+    for field, value in changes.items():
+        setattr(panel, field, value)
+
+
+def storyboard_snapshot(panels: list[Panel]) -> list[tuple[str, ...]]:
+    return [
+        tuple(getattr(panel, field) for field in (*VISUAL_FIELDS, "dialogue")) for panel in panels
+    ]
+
+
 async def current_panels(project_id: int, db) -> list[Panel]:
+    format_id = await db.scalar(select(Project.format).where(Project.id == project_id))
+    spec = PROJECT_FORMATS.get(format_id)
+    if spec is None:
+        raise HTTPException(status_code=409, detail="当前版本不支持此作品格式")
     page = await db.scalar(select(Page).where(Page.project_id == project_id, Page.index == 0))
     if page is None:
         raise HTTPException(status_code=409, detail="项目缺少默认页面")
@@ -34,10 +67,11 @@ async def current_panels(project_id: int, db) -> list[Panel]:
                 select(Panel)
                 .where(Panel.project_id == project_id, Panel.page_id == page.id)
                 .order_by(Panel.index)
+                .execution_options(populate_existing=True)
             )
         ).all()
     )
-    if [panel.index for panel in panels] != list(range(4)):
+    if [panel.index for panel in panels] != list(range(spec.panel_count)):
         raise HTTPException(status_code=409, detail="项目必须包含完整的四格")
     return panels
 
@@ -82,6 +116,7 @@ async def inspiration(project: OwnedProject, provider: Provider):
         "生成恰好 3 个候选，每个有恰好 4 个节拍",
         {
             "title": project.title,
+            "idea": project.idea,
             "genre": project.genre,
             "style": project.style,
             "language": project.language,
@@ -91,11 +126,15 @@ async def inspiration(project: OwnedProject, provider: Provider):
 
 @router.post("/projects/{project_id}/inspiration/apply", response_model=StoryboardRead)
 async def apply_inspiration(body: InspirationCandidate, project: OwnedProject, db: Database):
+    await lock_storyboard_write(project.id, db)
     panels = await current_panels(project.id, db)
     project.title = body.title
     project.style = body.style_prompt
     for panel, beat in zip(panels, body.beats, strict=True):
-        panel.scene = beat
+        set_panel_content(
+            panel, {"scene": beat, "action": "", "expression": "", "shot": "", "dialogue": ""}
+        )
+        panel.current_version_id = None
     await db.commit()
     return {"panels": panels}
 
@@ -108,12 +147,16 @@ async def storyboard(project: OwnedProject, db: Database, provider: Provider):
             select(Character).where(Character.project_id == project.id).order_by(Character.id)
         )
     ).all()
+    original = storyboard_snapshot(panels)
+    project_fields = ("title", "idea", "genre", "style", "language")
+    original_project = tuple(getattr(project, key) for key in project_fields)
     result = await generate(
         provider,
         StoryboardResult,
         "生成恰好 4 格的完整分镜",
         {
             "title": project.title,
+            "idea": project.idea,
             "genre": project.genre,
             "style": project.style,
             "language": project.language,
@@ -124,9 +167,18 @@ async def storyboard(project: OwnedProject, db: Database, provider: Provider):
             ],
         },
     )
+    await lock_storyboard_write(project.id, db)
+    panels = await current_panels(project.id, db)
+    await db.refresh(project)
+    if (
+        storyboard_snapshot(panels) != original
+        or tuple(getattr(project, key) for key in project_fields) != original_project
+    ):
+        raise HTTPException(
+            status_code=409, detail="项目或分镜已更新，请重新生成，避免覆盖较新的编辑"
+        )
     for panel, content in zip(panels, result.panels, strict=True):
-        for field, value in content.model_dump().items():
-            setattr(panel, field, value)
+        set_panel_content(panel, content.model_dump())
     await db.commit()
     return {"panels": panels}
 

@@ -17,8 +17,9 @@ export function ProjectForm({
   submitLabel?: string;
 }) {
   // 显式提取可写字段，避免把响应中的只读字段发给严格校验的接口。
-  const [form, setForm] = useState<ProjectInput>({
+  const [form, setForm] = useState<ProjectInput & { idea: string }>({
     title: initial?.title ?? "",
+    idea: initial?.idea ?? "",
     genre: initial?.genre ?? "",
     style: initial?.style ?? "",
     language: initial?.language ?? "zh-CN",
@@ -66,6 +67,16 @@ export function ProjectForm({
           {...field("language")}
         />
       </div>
+      <label className="field">
+        <span>原始灵感</span>
+        <textarea
+          rows={3}
+          maxLength={500}
+          value={form.idea}
+          onChange={(event) => setForm({ ...form, idea: event.target.value })}
+          placeholder="下次生成灵感或分镜时，会用到这段描述。"
+        />
+      </label>
       <QueryError error={error} />
       <Button type="submit" busy={busy}>
         {submitLabel}

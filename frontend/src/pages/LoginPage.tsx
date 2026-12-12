@@ -5,11 +5,13 @@ import { api, setToken } from "../lib/api";
 import { navigate } from "../lib/navigation";
 import { Button, Field, QueryError } from "../components/ui";
 import type { Credentials } from "../lib/types";
+import { SampleComicDialog } from "../components/SampleComic";
 
 export function LoginPage() {
   const [tab, setTab] = useState<"login" | "register">("login");
   const [form, setForm] = useState<Credentials>({ email: "", password: "" });
   const [registered, setRegistered] = useState(false);
+  const [showSample, setShowSample] = useState(false);
   const client = useQueryClient();
   const mutation = useMutation({
     mutationFn: async (data: Credentials) => {
@@ -44,7 +46,7 @@ export function LoginPage() {
     <main className="login-shell">
       <div className="login-intro">
         <a href="/login" className="brand">
-          <span className="brand-mark">四</span>四格工坊
+          <span className="brand-mark">四</span>漫画工坊
         </a>
         <span className="eyebrow mt-16 block">让一个小小的念头，变成故事</span>
         <h1>
@@ -57,6 +59,13 @@ export function LoginPage() {
           <br className="hidden sm:block" />
           在这里完成属于你的第一篇漫画。
         </p>
+        <Button
+          variant="secondary"
+          className="login-sample-link mt-5"
+          onClick={() => setShowSample(true)}
+        >
+          不登录，先看成品示例
+        </Button>
         <div className="comic-decoration" aria-hidden="true">
           <span>灵感 ✦</span>
           <span>角色 ◉</span>
@@ -131,6 +140,7 @@ export function LoginPage() {
           一页四格，一个完整的小世界。
         </p>
       </div>
+      {showSample && <SampleComicDialog onClose={() => setShowSample(false)} />}
     </main>
   );
 }

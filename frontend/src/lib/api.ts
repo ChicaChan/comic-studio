@@ -14,7 +14,9 @@ import type {
   Project,
   ProjectInput,
   SkillReference,
+  SavedRender,
   Storyboard,
+  StudioCapabilities,
   Token,
   Usage,
   User,
@@ -128,6 +130,8 @@ const panelPath = (projectId: number, panelId: number) =>
 
 // 所有接口（包括鉴权资产下载）都从这里发出。
 export const api = {
+  capabilities: (signal?: AbortSignal) =>
+    apiFetch<StudioCapabilities>("/studio/capabilities", { signal }),
   auth: {
     register: (body: Credentials) =>
       apiFetch<User>("/auth/register", json("POST", body)),
@@ -228,6 +232,10 @@ export const api = {
       `${projectPath(id)}/compose?${new URLSearchParams({ overflow: options.overflow, vertical: String(options.vertical) })}`,
       { method: "POST" },
     ),
+  latestRender: (id: number, signal?: AbortSignal) =>
+    apiFetch<SavedRender | null>(`${projectPath(id)}/renders/latest`, {
+      signal,
+    }),
   asset: async (id: number, signal?: AbortSignal) =>
     (
       await request(`/assets/${id}`, { headers: { Accept: "image/*" }, signal })

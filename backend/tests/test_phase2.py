@@ -257,6 +257,72 @@ async def test_batch_idempotency_atomic_quota_and_skip_successful_panels(phase2)
     assert empty.json() == []
 
 
+async def test_editing_visual_fields_redraws_only_that_panel_and_preserves_old_image(phase2):
+    client, headers, pid, panels, _factory, provider, worker = phase2
+    base = f"/api/projects/{pid}"
+    batch = await client.post(f"{base}/generate", headers={**headers, "Idempotency-Key": "first"})
+    assert batch.status_code == 200
+    await drain(worker)
+    before = (await client.get(f"{base}/storyboard", headers=headers)).json()["panels"]
+    panel_path = f"{base}/panels/{panels[0]}"
+
+    dialogue = await client.patch(panel_path, headers=headers, json={"dialogue": ""})
+    assert dialogue.status_code == 200
+    assert dialogue.json()["current_version_id"] == before[0]["current_version_id"]
+
+    changed = await client.patch(
+        panel_path,
+        headers=headers,
+        json={"scene": " 海边旧站台 ", "action": "回头", "expression": "惊喜", "shot": "远景"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["scene"] == "海边旧站台"
+    assert changed.json()["current_version_id"] is None
+    assert changed.json()["dialogue"] == ""
+    for invalid in ({}, {"scene": None}, {"action": " "}, {"shot": "长" * 101}, {"index": 1}):
+        assert (await client.patch(panel_path, headers=headers, json=invalid)).status_code == 422
+
+    old = (await client.get(f"{panel_path}/versions", headers=headers)).json()
+    assert [v["id"] for v in old] == [before[0]["current_version_id"]]
+    assert (await client.post(f"{base}/compose", headers=headers)).status_code == 409
+    refill = await client.post(f"{base}/generate", headers={**headers, "Idempotency-Key": "refill"})
+    assert refill.status_code == 200 and len(refill.json()) == 1
+    blocked = await client.patch(panel_path, headers=headers, json={"shot": "近景"})
+    assert blocked.status_code == 409
+    await drain(worker)
+    after = (await client.get(f"{base}/storyboard", headers=headers)).json()["panels"]
+    assert after[1:] == before[1:]
+    assert after[0]["current_version_id"] not in (None, before[0]["current_version_id"])
+    assert len(provider.calls) == 5
+    versions = (await client.get(f"{panel_path}/versions", headers=headers)).json()
+    assert versions[0] == old[0]
+    assert "海边旧站台" in versions[1]["prompt"]
+
+
+async def test_applying_new_inspiration_removes_saved_shot_and_current_image(phase2):
+    client, headers, pid, _panels, _factory, _provider, worker = phase2
+    base = f"/api/projects/{pid}"
+    batch = await client.post(f"{base}/generate", headers={**headers, "Idempotency-Key": "before"})
+    assert batch.status_code == 200
+    candidate = {
+        "title": "新故事",
+        "logline": "新开头",
+        "style_prompt": "浅蓝",
+        "beats": ["起", "承", "转", "合"],
+    }
+    blocked = await client.post(f"{base}/inspiration/apply", headers=headers, json=candidate)
+    assert blocked.status_code == 409
+    await drain(worker)
+    applied = await client.post(f"{base}/inspiration/apply", headers=headers, json=candidate)
+    assert applied.status_code == 200
+    for index, panel in enumerate(applied.json()["panels"]):
+        assert panel["scene"] == candidate["beats"][index]
+        assert panel["current_version_id"] is None
+        assert all(not panel[key] for key in ("action", "expression", "shot", "dialogue"))
+        old = await client.get(f"{base}/panels/{panel['id']}/versions", headers=headers)
+        assert len(old.json()) == 1
+
+
 async def test_concurrent_limit_applies_to_api_and_atomic_worker_claims(phase2, monkeypatch):
     client, headers, pid, panels, factory, _provider, worker = phase2
     monkeypatch.setattr(settings, "max_concurrent_jobs", 1)
@@ -365,12 +431,20 @@ async def test_compose_real_png_dialogue_patch_and_asset_download(phase2, browse
     await drain(worker)
     first = await client.post(f"/api/projects/{pid}/compose", headers=headers)
     assert first.status_code == 200
+    latest = f"/api/projects/{pid}/renders/latest"
+    assert (await client.get(latest, headers=headers)).json() == {
+        "asset_id": first.json()["id"],
+        "vertical": False,
+        "overflow": "error",
+    }
+    assert (await client.get(latest)).status_code == 401
     changed = await client.patch(
         f"/api/projects/{pid}/panels/{panels[0]}",
         headers=headers,
         json={"dialogue": "你好，世界！"},
     )
     assert changed.status_code == 200
+    assert (await client.get(latest, headers=headers)).json() is None
     second = await client.post(f"/api/projects/{pid}/compose", headers=headers)
     assert second.status_code == 200 and first.json()["sha256"] != second.json()["sha256"]
     asset_id = second.json()["id"]

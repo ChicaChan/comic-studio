@@ -6,6 +6,8 @@ import { keys } from "../lib/queries";
 import type {
   ComposeOptions,
   InspirationCandidate,
+  Job,
+  Panel,
   PanelContent,
 } from "../lib/types";
 import {
@@ -22,6 +24,33 @@ import { CharacterCard } from "../components/CharacterCard";
 import { GenerationCard } from "../components/GenerationCard";
 import { PanelEditor } from "../components/PanelEditor";
 import { DownloadButton } from "../components/DownloadButton";
+import { StudioSteps } from "../components/StudioSteps";
+import { StudioModeNote } from "../components/StudioModeNote";
+import {
+  getProjectFormat,
+  getStoryboardProgress,
+  type StudioStep,
+} from "../lib/projectFormats";
+
+const panelFields = [
+  "scene",
+  "action",
+  "expression",
+  "shot",
+  "dialogue",
+] as const;
+
+function changedPanelFields(
+  panel: Panel,
+  draft: PanelContent,
+): Partial<PanelContent> {
+  const changes: Partial<PanelContent> = {};
+  for (const field of panelFields) {
+    const value = field === "dialogue" ? draft[field] : draft[field].trim();
+    if (value !== panel[field]) changes[field] = value;
+  }
+  return changes;
+}
 
 function makeKey() {
   return (
@@ -36,6 +65,7 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     queryKey: keys.project(projectId),
     queryFn: ({ signal }) => api.projects.get(projectId, signal),
   });
+  const format = getProjectFormat(project.data?.format);
   const usage = useQuery({
     queryKey: keys.usage,
     queryFn: ({ signal }) => api.usage(signal),
@@ -60,17 +90,19 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
   });
   const [candidates, setCandidates] = useState<InspirationCandidate[]>([]);
   const [chosenCandidate, setChosenCandidate] = useState<number | null>(null);
+  const [adoptCandidateStyle, setAdoptCandidateStyle] = useState(false);
   const [newCharacter, setNewCharacter] = useState({
     name: "",
     appearance_anchor: "",
   });
   const [drafts, setDrafts] = useState<Record<number, PanelContent>>({});
-  const [composeAsset, setComposeAsset] = useState<number | null>(null);
-  const [composeOptions, setComposeOptions] = useState<ComposeOptions>({
-    overflow: "error",
-    vertical: false,
-  });
+  const [selectedOptions, setComposeOptions] = useState<ComposeOptions | null>(
+    null,
+  );
   const [notice, setNotice] = useState("");
+  const [selectedStep, setSelectedStep] = useState<StudioStep | null>(null);
+  const stageHeading = useRef<HTMLHeadingElement>(null);
+  const shouldFocusStage = useRef(false);
   const previousJobs = useRef(new Map<number, string>());
 
   useEffect(() => {
@@ -78,12 +110,6 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     // 对比上次观察到的状态，完成时同步版本、当前图片和实际用量。
     const changed = jobs.data.some(
       (job) =>
-        previousJobs.current.get(job.id) !== `${job.status}:${job.attempts}`,
-    );
-    const justSucceeded = jobs.data.some(
-      (job) =>
-        job.status === "succeeded" &&
-        previousJobs.current.has(job.id) &&
         previousJobs.current.get(job.id) !== `${job.status}:${job.attempts}`,
     );
     previousJobs.current = new Map(
@@ -94,7 +120,6 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
       void client.invalidateQueries({ queryKey: keys.versions(projectId) });
       void client.invalidateQueries({ queryKey: keys.usage });
     }
-    if (justSucceeded) setComposeAsset(null);
   }, [jobs.data, client, projectId]);
 
   const updateProject = useMutation({
@@ -115,12 +140,17 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
   });
   const apply = useMutation({
     mutationFn: (index: number) =>
-      api.inspiration.apply(projectId, candidates[index]),
+      api.inspiration.apply(projectId, {
+        ...candidates[index],
+        style_prompt: adoptCandidateStyle
+          ? candidates[index].style_prompt
+          : (project.data?.style ?? candidates[index].style_prompt),
+      }),
     onSuccess: async (value, index) => {
       client.setQueryData(keys.storyboard(projectId), value);
       setDrafts({});
       setChosenCandidate(index);
-      setComposeAsset(null);
+      openStep("storyboard");
       setNotice(
         "灵感已应用到项目标题、画风和四格节拍。接下来可以添加角色并生成完整分镜。",
       );
@@ -135,8 +165,7 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     onSuccess: (value) => {
       client.setQueryData(keys.storyboard(projectId), value);
       setDrafts({});
-      setComposeAsset(null);
-      setNotice("四格分镜已生成，请检查后保存需要修改的台词。");
+      setNotice("四格分镜已生成。检查场景和台词，满意再开始出图。");
     },
   });
   const addCharacter = useMutation({
@@ -148,16 +177,35 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     },
   });
   const savePanel = useMutation({
-    mutationFn: ({ id, content }: { id: number; content: PanelContent }) =>
-      api.storyboard.update(projectId, id, { dialogue: content.dialogue }),
-    onSuccess: async (_saved, variables) => {
+    mutationFn: ({ panel, content }: { panel: Panel; content: PanelContent }) =>
+      api.storyboard.update(
+        projectId,
+        panel.id,
+        changedPanelFields(panel, content),
+      ),
+    onSuccess: async (saved, variables) => {
+      client.setQueryData(
+        keys.storyboard(projectId),
+        (current: typeof storyboard.data) =>
+          current
+            ? {
+                panels: current.panels.map((panel) =>
+                  panel.id === saved.id ? saved : panel,
+                ),
+              }
+            : current,
+      );
       setDrafts((current) => {
         const next = { ...current };
-        delete next[variables.id];
+        delete next[variables.panel.id];
         return next;
       });
-      setComposeAsset(null);
-      setNotice("本格台词已保存。");
+      setNotice(
+        saved.current_version_id === null &&
+          variables.panel.current_version_id !== null
+          ? "分镜已保存。这格需要重新出图，旧图保留在版本历史。"
+          : "这格分镜已保存。只修改台词不会重绘底图。",
+      );
       await client.invalidateQueries({ queryKey: keys.storyboard(projectId) });
     },
   });
@@ -172,8 +220,8 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     onSuccess: async (value) => {
       setNotice(
         value.length
-          ? `已提交 ${value.length} 格生成任务。已有成功画面的格子由后端保留，需要更换画面时可单独重绘。`
-          : "四格均已有成功版本。需要更换画面时，请点击对应格的重绘按钮。",
+          ? `已提交 ${value.length} 格生成任务，已有画面的格子不会重画。`
+          : "四格都已有画面，可以去合成导出，或单独重绘。",
       );
       await refreshJobs();
     },
@@ -186,13 +234,6 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
       await refreshJobs();
     },
   });
-  const compose = useMutation({
-    mutationFn: () => api.compose(projectId, composeOptions),
-    onSuccess: (asset) => {
-      setComposeAsset(asset.id);
-      setNotice("整页已合成，可以预览并下载 PNG。");
-    },
-  });
   const panelList = storyboard.data?.panels ?? [];
   const activeJobs =
     jobs.data?.some(
@@ -201,11 +242,83 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
   const hasDrafts = Object.keys(drafts).length > 0;
   const creativeBusy =
     apply.isPending || makeStoryboard.isPending || savePanel.isPending;
-  const readyPanels =
-    panelList.length === 4 &&
-    panelList.every(
-      (panel) => panel.scene && panel.action && panel.expression && panel.shot,
-    );
+  const imageBusy =
+    activeJobs || generateAll.isPending || generateOne.isPending;
+  const { readyPanels, renderedCount, hasBeats, imagesReady, suggestedStep } =
+    getStoryboardProgress(panelList, format);
+  const stage = selectedStep ?? suggestedStep;
+  const renderKey = [
+    "latest-render",
+    projectId,
+    panelList.map(({ current_version_id, dialogue }) => [
+      current_version_id,
+      dialogue,
+    ]),
+  ] as const;
+  const savedRender = useQuery({
+    queryKey: renderKey,
+    queryFn: ({ signal }) => api.latestRender(projectId, signal),
+    enabled: imagesReady && !imageBusy && stage === "export",
+  });
+  const saved = savedRender.data;
+  const composeOptions =
+    selectedOptions ?? saved ?? format.defaultComposeOptions;
+  const composeAsset =
+    saved &&
+    !imageBusy &&
+    !hasDrafts &&
+    saved.overflow === composeOptions.overflow &&
+    saved.vertical === composeOptions.vertical
+      ? saved.asset_id
+      : null;
+  const compose = useMutation({
+    mutationFn: () => api.compose(projectId, composeOptions),
+    onMutate: () => client.cancelQueries({ queryKey: renderKey, exact: true }),
+    onSuccess: (asset) => {
+      client.setQueryData(renderKey, { ...composeOptions, asset_id: asset.id });
+      setNotice("整页已合成，可以预览并下载 PNG。");
+    },
+  });
+  const settingsBusy = creativeBusy || imageBusy || compose.isPending;
+  const hasDetailedStoryboard = panelList.some(
+    ({ action, expression, shot, dialogue }) =>
+      Boolean(action || expression || shot || dialogue),
+  );
+  const latestJobByPanel = new Map<number, Job>();
+  for (const job of jobs.data ?? []) latestJobByPanel.set(job.panel_id, job);
+  const stages = {
+    idea: hasBeats ? "已有故事方向" : "从一个点子开始",
+    storyboard: readyPanels ? `${format.panelCount} 格可审阅` : "完善起承转合",
+    images: `${renderedCount} / ${format.panelCount} 格就绪`,
+    export: composeAsset !== null ? "PNG 可下载" : "排版并预览",
+  };
+
+  useEffect(() => {
+    if (!shouldFocusStage.current) return;
+    shouldFocusStage.current = false;
+    stageHeading.current?.focus();
+    stageHeading.current?.scrollIntoView({ block: "nearest" });
+  }, [stage]);
+
+  useEffect(() => {
+    if (!hasDrafts) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasDrafts]);
+
+  function openStep(step: StudioStep) {
+    if (stage !== step) shouldFocusStage.current = true;
+    setSelectedStep(step);
+  }
+  function leaveWorkspace() {
+    if (hasDrafts && !window.confirm("有未保存的分镜，确定返回项目列表？"))
+      return;
+    navigate("/");
+  }
 
   function confirmOverwrite() {
     return window.confirm(
@@ -215,7 +328,15 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     );
   }
   function changePanel(panelId: number, content: PanelContent) {
-    setDrafts((current) => ({ ...current, [panelId]: content }));
+    const saved = panelList.find((panel) => panel.id === panelId);
+    setDrafts((current) => {
+      if (saved && !Object.keys(changedPanelFields(saved, content)).length) {
+        const next = { ...current };
+        delete next[panelId];
+        return next;
+      }
+      return { ...current, [panelId]: content };
+    });
   }
 
   if (project.isPending)
@@ -239,7 +360,7 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     <main className="workspace">
       <div className="workspace-top">
         <div className="workspace-top-inner">
-          <button className="back-link" onClick={() => navigate("/")}>
+          <button className="back-link" onClick={leaveWorkspace}>
             ← 项目列表
           </button>
           <div className="usage-strip" aria-label="当前用量">
@@ -264,12 +385,39 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
       <div className="workspace-main">
         <div className="workspace-title">
           <div>
-            <span className="eyebrow">故事工作台 · 项目 {projectId}</span>
+            <span className="eyebrow">{format.label} · 创作台</span>
             <h1>{project.data.title}</h1>
-            <p>灵感 → 分镜 → 生成 → 合成 → 下载，一页完成。</p>
+            <p>
+              {project.data.genre} · {project.data.style}
+            </p>
           </div>
         </div>
+        <StudioModeNote />
+        <StudioSteps
+          steps={format.steps}
+          current={stage}
+          details={stages}
+          onSelect={openStep}
+        />
+        <h2 className="studio-stage-heading" tabIndex={-1} ref={stageHeading}>
+          {
+            {
+              idea: "从一个故事开始",
+              storyboard: "审阅分镜",
+              images: "把分镜画出来",
+              export: "预览并导出",
+            }[stage]
+          }
+        </h2>
         <QueryError error={usage.error} />
+        {stage !== "storyboard" && hasDrafts && (
+          <div className="studio-draft-note" role="status">
+            有 {Object.keys(drafts).length} 格未保存，保存后才能出图或导出。
+            <Button variant="ghost" onClick={() => openStep("storyboard")}>
+              回到分镜
+            </Button>
+          </div>
+        )}
         {notice && (
           <div className="success-note" role="status">
             {notice}
@@ -282,397 +430,465 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
             </button>
           </div>
         )}
-        <Section
-          step="A"
-          title="项目信息"
-          description="故事的名字、题材与视觉方向。"
+        <div
+          id="studio-idea"
+          className="studio-stage"
+          hidden={stage !== "idea"}
         >
-          <ProjectForm
-            key={JSON.stringify(project.data)}
-            initial={project.data}
-            onSubmit={(data) => updateProject.mutate(data)}
-            busy={updateProject.isPending || creativeBusy}
-            error={updateProject.error}
-          />
-        </Section>
-        <Section
-          step="B"
-          title="灵感"
-          description="生成三个故事方向，挑一个继续。"
-          action={
-            <Button
-              onClick={() => inspiration.mutate()}
-              busy={inspiration.isPending}
-              disabled={creativeBusy || updateProject.isPending}
-            >
-              ✦ 生成灵感
-            </Button>
-          }
-        >
-          <QueryError error={inspiration.error} />
-          <QueryError error={apply.error} />
-          {inspiration.isPending ? (
-            <Skeleton count={3} />
-          ) : candidates.length ? (
-            <div className="candidate-grid">
-              {candidates.map((candidate, index) => (
-                <article
-                  className="candidate-card"
-                  key={`${candidate.title}-${index}`}
-                >
-                  <div className="candidate-top">
-                    <span>候选 {String(index + 1).padStart(2, "0")}</span>
-                    <span>{chosenCandidate === index ? "已采用 ✓" : "✦"}</span>
-                  </div>
-                  <h3>{candidate.title}</h3>
-                  <p className="candidate-logline">{candidate.logline}</p>
-                  <p className="muted text-sm mt-4">画风描述</p>
-                  <p>{candidate.style_prompt}</p>
-                  <h4>四拍故事</h4>
-                  <ol>
-                    {candidate.beats.map((beat, beatIndex) => (
-                      <li key={beatIndex}>
-                        <span>{beatIndex + 1}</span>
-                        {beat}
-                      </li>
-                    ))}
-                  </ol>
-                  <Button
-                    className="w-full mt-5"
-                    disabled={
-                      creativeBusy || activeJobs || updateProject.isPending
-                    }
-                    busy={apply.isPending && apply.variables === index}
-                    onClick={() => {
-                      if (
-                        (!panelList.some((panel) => panel.scene) &&
-                          !hasDrafts) ||
-                        confirmOverwrite()
-                      )
-                        apply.mutate(index);
-                    }}
-                  >
-                    用这个
-                  </Button>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <EmptyState title="灵感还在路上">
-              <p>点击「生成灵感」，看看哪个故事最让你心动。</p>
-            </EmptyState>
-          )}
-        </Section>
-        <Section
-          step="C"
-          title="角色"
-          description="固定角色名字和外貌锚点，可上传 PNG 或 JPEG 参考图，上限 10MB。"
-        >
-          <QueryError error={characters.error} />
-          {characters.isError && (
-            <Button
-              variant="secondary"
-              onClick={() => void characters.refetch()}
-            >
-              重新加载角色
-            </Button>
-          )}
-          {characters.isPending ? (
-            <Skeleton count={2} />
-          ) : characters.data?.length ? (
-            <div className="character-list">
-              {characters.data.map((character) => (
-                <CharacterCard
-                  key={character.id}
-                  character={character}
-                  projectId={projectId}
-                />
-              ))}
-            </div>
-          ) : (
-            !characters.isError && (
-              <EmptyState title="故事里会出现谁？">
-                <p>添加一位主角，为分镜和画面生成建立角色锚点。</p>
-              </EmptyState>
-            )
-          )}
-          <form
-            className="character-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              addCharacter.mutate(newCharacter);
-            }}
-          >
-            <Field
-              label="角色名字"
-              required
-              maxLength={100}
-              placeholder="例如：小满"
-              value={newCharacter.name}
-              onChange={(event) =>
-                setNewCharacter({ ...newCharacter, name: event.target.value })
-              }
+          <details className="studio-secondary">
+            <summary>项目设置 · 标题、题材、画风</summary>
+            <ProjectForm
+              key={JSON.stringify(project.data)}
+              initial={project.data}
+              onSubmit={(data) => updateProject.mutate(data)}
+              busy={updateProject.isPending || settingsBusy}
+              error={updateProject.error}
             />
-            <label className="field">
-              <span>外貌锚点</span>
-              <textarea
-                required
-                rows={2}
-                placeholder="描述发型、服装、标志性特征……"
-                value={newCharacter.appearance_anchor}
-                onChange={(event) =>
-                  setNewCharacter({
-                    ...newCharacter,
-                    appearance_anchor: event.target.value,
-                  })
-                }
-              />
-            </label>
-            <div className="flex items-end">
-              <Button type="submit" busy={addCharacter.isPending}>
-                ＋ 添加角色
+          </details>
+          <Section
+            step="01"
+            title="灵感"
+            description="生成三个故事方向，挑一个继续。"
+            action={
+              <Button
+                onClick={() => inspiration.mutate()}
+                busy={inspiration.isPending}
+                disabled={creativeBusy || updateProject.isPending}
+              >
+                ✦ 生成灵感
               </Button>
-            </div>
-          </form>
-          <QueryError error={addCharacter.error} />
-        </Section>
-        <Section
-          step="D"
-          title="分镜（4 格）"
-          description="逐格检查场景、动作、表情、镜头和台词，台词建议不超过 60 字。"
-          action={
-            <Button
-              onClick={() => {
-                if (
-                  (!panelList.some((panel) => panel.scene) && !hasDrafts) ||
-                  confirmOverwrite()
-                )
-                  makeStoryboard.mutate();
-              }}
-              busy={makeStoryboard.isPending}
-              disabled={creativeBusy || activeJobs || updateProject.isPending}
-            >
-              生成分镜
+            }
+          >
+            {project.data.idea && (
+              <div className="studio-origin-idea">
+                <strong>你的原始灵感</strong>
+                <p>{project.data.idea}</p>
+              </div>
+            )}
+            <QueryError error={inspiration.error} />
+            <QueryError error={apply.error} />
+            {candidates.length > 0 && (
+              <label className="check-field mb-4">
+                <input
+                  type="checkbox"
+                  checked={adoptCandidateStyle}
+                  disabled={settingsBusy}
+                  onChange={(event) =>
+                    setAdoptCandidateStyle(event.target.checked)
+                  }
+                />
+                <span>选故事时也采用它建议的画风（默认保留当前画风）</span>
+              </label>
+            )}
+            {inspiration.isPending ? (
+              <Skeleton count={3} />
+            ) : candidates.length ? (
+              <div className="candidate-grid">
+                {candidates.map((candidate, index) => (
+                  <article
+                    className="candidate-card"
+                    key={`${candidate.title}-${index}`}
+                  >
+                    <div className="candidate-top">
+                      <span>候选 {String(index + 1).padStart(2, "0")}</span>
+                      <span>
+                        {chosenCandidate === index ? "已采用 ✓" : "✦"}
+                      </span>
+                    </div>
+                    <h3>{candidate.title}</h3>
+                    <p className="candidate-logline">{candidate.logline}</p>
+                    <p className="muted text-sm mt-4">建议画风</p>
+                    <p>{candidate.style_prompt}</p>
+                    <h4>四拍故事</h4>
+                    <ol>
+                      {candidate.beats.map((beat, beatIndex) => (
+                        <li key={beatIndex}>
+                          <span>{beatIndex + 1}</span>
+                          {beat}
+                        </li>
+                      ))}
+                    </ol>
+                    <Button
+                      className="w-full mt-5"
+                      disabled={
+                        creativeBusy || activeJobs || updateProject.isPending
+                      }
+                      busy={apply.isPending && apply.variables === index}
+                      onClick={() => {
+                        if ((!hasBeats && !hasDrafts) || confirmOverwrite())
+                          apply.mutate(index);
+                      }}
+                    >
+                      用这个
+                    </Button>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <EmptyState title="灵感还在路上">
+                <p>点击「生成灵感」，看看哪个故事最让你心动。</p>
+              </EmptyState>
+            )}
+          </Section>
+          <div className="studio-next">
+            <Button variant="secondary" onClick={() => openStep("storyboard")}>
+              {hasBeats ? "继续到分镜" : "已有点子，直接编分镜"} →
             </Button>
-          }
+          </div>
+        </div>
+
+        <div
+          id="studio-storyboard"
+          className="studio-stage"
+          hidden={stage !== "storyboard"}
         >
-          <QueryError error={storyboard.error} />
-          <QueryError error={makeStoryboard.error} />
-          <QueryError error={savePanel.error} />
-          {storyboard.isError && (
-            <Button
-              variant="secondary"
-              onClick={() => void storyboard.refetch()}
-            >
-              重新加载分镜
-            </Button>
-          )}
-          {storyboard.isPending || makeStoryboard.isPending ? (
-            <Skeleton count={4} />
-          ) : (
-            panelList.length > 0 && (
-              <div className="storyboard-grid">
-                {panelList.map((panel) => (
-                  <PanelEditor
-                    key={panel.id}
-                    panel={panel}
-                    draft={drafts[panel.id] ?? panel}
-                    onChange={(content) => changePanel(panel.id, content)}
-                    onSave={(content) =>
-                      savePanel.mutate({ id: panel.id, content })
-                    }
-                    saving={
-                      savePanel.isPending &&
-                      savePanel.variables?.id === panel.id
-                    }
-                    disabled={creativeBusy || activeJobs}
-                    dirty={Boolean(drafts[panel.id])}
+          <details className="studio-secondary">
+            <summary>
+              角色设定 · 可选
+              {characters.data?.length
+                ? `（${characters.data.length} 位）`
+                : ""}
+            </summary>
+            <p className="field-note">
+              固定名字和外貌锚点，可上传不超过 10 MB 的 PNG 或 JPEG。
+            </p>
+            <QueryError error={characters.error} />
+            {characters.isError && (
+              <Button
+                variant="secondary"
+                onClick={() => void characters.refetch()}
+              >
+                重新加载角色
+              </Button>
+            )}
+            {characters.isPending ? (
+              <Skeleton count={2} />
+            ) : characters.data?.length ? (
+              <div className="character-list">
+                {characters.data.map((character) => (
+                  <CharacterCard
+                    key={character.id}
+                    character={character}
+                    projectId={projectId}
                   />
                 ))}
               </div>
-            )
-          )}
-        </Section>
-        <Section
-          step="E"
-          title="生成画面"
-          description="每 3 秒更新任务，全部结束后自动停止；失败格可单独重试。"
-          action={
-            <Button
-              onClick={() => generateAll.mutate()}
-              busy={generateAll.isPending}
-              disabled={
-                !readyPanels ||
-                hasDrafts ||
-                activeJobs ||
-                generateOne.isPending ||
-                creativeBusy ||
-                jobs.isPending ||
-                jobs.isError
-              }
+            ) : (
+              !characters.isError && (
+                <EmptyState title="故事里会出现谁？">
+                  <p>添加一位主角，为分镜和画面生成建立角色锚点。</p>
+                </EmptyState>
+              )
+            )}
+            <form
+              className="character-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                addCharacter.mutate(newCharacter);
+              }}
             >
-              生成全部 4 格
-            </Button>
-          }
-        >
-          {!readyPanels && (
-            <p className="field-note mb-4">先生成完整分镜，再开始绘制画面。</p>
-          )}
-          {hasDrafts && (
-            <p className="field-note mb-4">
-              有尚未保存的分镜修改，请先保存后生成或合成。
-            </p>
-          )}
-          <QueryError error={jobs.error} />
-          <QueryError error={generateAll.error} />
-          <QueryError error={generateOne.error} />
-          <div className="mb-4 flex items-center gap-4">
-            <Button
-              variant="ghost"
-              busy={jobs.isFetching}
-              onClick={() => void jobs.refetch()}
-            >
-              刷新任务状态
-            </Button>
-            <span className="muted text-xs" role="status">
-              {activeJobs
-                ? "有任务正在运行，自动更新中"
-                : "当前没有进行中的任务"}
-            </span>
-          </div>
-          {jobs.isPending ? (
-            <Skeleton count={2} />
-          ) : (
-            <div className="generation-list">
-              {panelList.map((panel) => {
-                const job = jobs.data
-                  ?.filter((item) => item.panel_id === panel.id)
-                  .at(-1);
-                return (
-                  <GenerationCard
-                    key={panel.id}
-                    panel={panel}
-                    job={job}
-                    projectId={projectId}
-                    onGenerate={() =>
-                      generateOne.mutate({
-                        panelId: panel.id,
-                        redraw: panel.current_version_id !== null,
-                      })
-                    }
-                    busy={
-                      generateOne.isPending &&
-                      generateOne.variables?.panelId === panel.id
-                    }
-                    disabled={
-                      !readyPanels ||
-                      hasDrafts ||
-                      creativeBusy ||
-                      generateAll.isPending ||
-                      generateOne.isPending ||
-                      jobs.isError
-                    }
-                    onRestore={() => setComposeAsset(null)}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </Section>
-        <Section
-          step="F"
-          title="合成与导出"
-          description="使用当前选中的四格版本排版，并将台词合成为 PNG。"
-        >
-          <div className="compose-controls">
-            <label className="field">
-              <span>台词溢出处理</span>
-              <select
-                value={composeOptions.overflow}
+              <Field
+                label="角色名字"
+                required
+                maxLength={100}
+                placeholder="例如：小满"
+                value={newCharacter.name}
                 onChange={(event) =>
-                  setComposeOptions({
-                    ...composeOptions,
-                    overflow: event.target.value as ComposeOptions["overflow"],
-                  })
+                  setNewCharacter({ ...newCharacter, name: event.target.value })
+                }
+              />
+              <label className="field">
+                <span>外貌锚点</span>
+                <textarea
+                  required
+                  rows={2}
+                  placeholder="描述发型、服装、标志性特征……"
+                  value={newCharacter.appearance_anchor}
+                  onChange={(event) =>
+                    setNewCharacter({
+                      ...newCharacter,
+                      appearance_anchor: event.target.value,
+                    })
+                  }
+                />
+              </label>
+              <div className="flex items-end">
+                <Button type="submit" busy={addCharacter.isPending}>
+                  ＋ 添加角色
+                </Button>
+              </div>
+            </form>
+            <QueryError error={addCharacter.error} />
+          </details>
+          <Section
+            step="02"
+            title={`分镜（${format.panelCount} 格）`}
+            description="五项都可编辑。改台词不重绘；改画面描述只让对应格待重绘。"
+            action={
+              <Button
+                onClick={() => {
+                  if (
+                    (!hasDetailedStoryboard && !hasDrafts) ||
+                    confirmOverwrite()
+                  )
+                    makeStoryboard.mutate();
+                }}
+                busy={makeStoryboard.isPending}
+                disabled={creativeBusy || activeJobs || updateProject.isPending}
+              >
+                生成分镜
+              </Button>
+            }
+          >
+            <QueryError error={storyboard.error} />
+            <QueryError error={makeStoryboard.error} />
+            <QueryError error={savePanel.error} />
+            {storyboard.isError && (
+              <Button
+                variant="secondary"
+                onClick={() => void storyboard.refetch()}
+              >
+                重新加载分镜
+              </Button>
+            )}
+            {storyboard.isPending || makeStoryboard.isPending ? (
+              <Skeleton count={format.panelCount} />
+            ) : (
+              panelList.length > 0 && (
+                <div className="storyboard-grid">
+                  {panelList.map((panel) => (
+                    <PanelEditor
+                      key={panel.id}
+                      panel={panel}
+                      draft={drafts[panel.id] ?? panel}
+                      onChange={(content) => changePanel(panel.id, content)}
+                      onSave={(content) => savePanel.mutate({ panel, content })}
+                      saving={
+                        savePanel.isPending &&
+                        savePanel.variables?.panel.id === panel.id
+                      }
+                      disabled={settingsBusy}
+                      dirty={Boolean(drafts[panel.id])}
+                    />
+                  ))}
+                </div>
+              )
+            )}
+          </Section>
+          <div className="studio-next">
+            <Button variant="ghost" onClick={() => openStep("idea")}>
+              ← 回到灵感
+            </Button>
+            <Button
+              disabled={!readyPanels || hasDrafts || creativeBusy}
+              onClick={() => openStep("images")}
+            >
+              确认分镜，去出图 →
+            </Button>
+          </div>
+        </div>
+
+        <div
+          id="studio-images"
+          className="studio-stage"
+          hidden={stage !== "images"}
+        >
+          <Section
+            step="03"
+            title="生成画面"
+            description="只补画缺图的格子。可以单格重试、重绘或选回历史版本。"
+            action={
+              <Button
+                onClick={() => generateAll.mutate()}
+                busy={generateAll.isPending}
+                disabled={
+                  !readyPanels ||
+                  imagesReady ||
+                  hasDrafts ||
+                  activeJobs ||
+                  generateOne.isPending ||
+                  creativeBusy ||
+                  jobs.isPending ||
+                  jobs.isError
                 }
               >
-                <option value="error">保留台词并报告溢出</option>
-                <option value="truncate">截断溢出台词</option>
-              </select>
-            </label>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={composeOptions.vertical}
-                onChange={(event) =>
-                  setComposeOptions({
-                    ...composeOptions,
-                    vertical: event.target.checked,
-                  })
-                }
-              />
-              <span>竖向排列</span>
-            </label>
+                {renderedCount === 0 ? "绘制四格" : "补画缺图"}
+              </Button>
+            }
+          >
+            {!readyPanels && (
+              <div className="studio-draft-note">
+                先生成或填写完整分镜，再开始绘制画面。
+                <Button variant="ghost" onClick={() => openStep("storyboard")}>
+                  去分镜
+                </Button>
+              </div>
+            )}
+            {hasDrafts && (
+              <p className="field-note mb-4">
+                有尚未保存的分镜修改，请先保存后生成或合成。
+              </p>
+            )}
+            <QueryError error={jobs.error} />
+            <QueryError error={generateAll.error} />
+            <QueryError error={generateOne.error} />
+            <div className="mb-4 flex items-center gap-4">
+              <Button
+                variant="ghost"
+                busy={jobs.isFetching}
+                onClick={() => void jobs.refetch()}
+              >
+                刷新任务状态
+              </Button>
+              <span className="muted text-xs" role="status">
+                {activeJobs
+                  ? "有任务正在运行，自动更新中"
+                  : "当前没有进行中的任务"}
+              </span>
+            </div>
+            {jobs.isPending ? (
+              <Skeleton count={2} />
+            ) : (
+              <div className="generation-list">
+                {panelList.map((panel) => {
+                  const lastJob = latestJobByPanel.get(panel.id);
+                  const job =
+                    lastJob?.status === "succeeded" &&
+                    panel.current_version_id === null
+                      ? undefined
+                      : lastJob;
+                  return (
+                    <GenerationCard
+                      key={panel.id}
+                      panel={panel}
+                      job={job}
+                      projectId={projectId}
+                      onGenerate={() =>
+                        generateOne.mutate({
+                          panelId: panel.id,
+                          redraw:
+                            panel.current_version_id !== null ||
+                            lastJob?.status === "succeeded",
+                        })
+                      }
+                      busy={
+                        generateOne.isPending &&
+                        generateOne.variables?.panelId === panel.id
+                      }
+                      disabled={
+                        !readyPanels ||
+                        hasDrafts ||
+                        creativeBusy ||
+                        generateAll.isPending ||
+                        generateOne.isPending ||
+                        compose.isPending ||
+                        jobs.isError
+                      }
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </Section>
+          <div className="studio-next">
+            <Button variant="ghost" onClick={() => openStep("storyboard")}>
+              ← 回到分镜
+            </Button>
             <Button
-              onClick={() => compose.mutate()}
-              busy={compose.isPending}
-              disabled={
-                !panelList.every(
-                  (panel) => panel.current_version_id !== null,
-                ) ||
-                panelList.length !== 4 ||
-                hasDrafts ||
-                activeJobs ||
-                creativeBusy
-              }
+              disabled={!imagesReady || hasDrafts || imageBusy}
+              onClick={() => openStep("export")}
             >
-              合成整页
+              去合成导出 →
             </Button>
           </div>
-          <QueryError error={compose.error} />
-          {composeAsset !== null ? (
-            <div className="compose-result">
-              <div className="compose-preview">
-                <AssetImage
-                  key={composeAsset}
-                  assetId={composeAsset}
-                  alt={`${project.data.title} 合成预览`}
-                  onOpen
-                />
-              </div>
-              <div>
-                <h3>页面已合成</h3>
-                <p className="muted mt-1 text-sm">点击预览可查看完整图片。</p>
-                <DownloadButton
-                  assetId={composeAsset}
-                  title={project.data.title}
-                />
-              </div>
-            </div>
-          ) : (
-            <p className="field-note mt-5">
-              四格画面成功后，点击「合成整页」生成预览。台词溢出时会显示具体原因。
-            </p>
-          )}
-        </Section>
-        <Section
-          step="G"
-          title="版本历史"
-          description="查看每格历次成功画面，随时切回之前的版本。"
+        </div>
+
+        <div
+          id="studio-export"
+          className="studio-stage"
+          hidden={stage !== "export"}
         >
-          <div className="version-grid">
-            {panelList.map((panel) => (
-              <GenerationCard
-                key={panel.id}
-                panel={panel}
-                projectId={projectId}
-                historyOnly
-                disabled={activeJobs || hasDrafts || compose.isPending}
-                onRestore={() => setComposeAsset(null)}
-              />
-            ))}
+          <Section
+            step="04"
+            title="合成与导出"
+            description="使用当前选中的四格版本排版，并将台词合成为 PNG。"
+          >
+            <div className="compose-controls">
+              <label className="field">
+                <span>台词溢出处理</span>
+                <select
+                  value={composeOptions.overflow}
+                  disabled={compose.isPending}
+                  onChange={(event) => {
+                    setComposeOptions({
+                      ...composeOptions,
+                      overflow: event.target
+                        .value as ComposeOptions["overflow"],
+                    });
+                  }}
+                >
+                  <option value="error">保留台词并报告溢出</option>
+                  <option value="truncate">截断溢出台词</option>
+                </select>
+              </label>
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  checked={composeOptions.vertical}
+                  disabled={compose.isPending}
+                  onChange={(event) => {
+                    setComposeOptions({
+                      ...composeOptions,
+                      vertical: event.target.checked,
+                    });
+                  }}
+                />
+                <span>竖向排列</span>
+              </label>
+              <Button
+                onClick={() => compose.mutate()}
+                busy={compose.isPending}
+                disabled={
+                  !imagesReady || hasDrafts || imageBusy || creativeBusy
+                }
+              >
+                合成整页
+              </Button>
+            </div>
+            <QueryError error={compose.error ?? savedRender.error} />
+            {composeAsset !== null ? (
+              <div className="compose-result">
+                <div className="compose-preview">
+                  <AssetImage
+                    key={composeAsset}
+                    assetId={composeAsset}
+                    alt={`${project.data.title} 合成预览`}
+                    onOpen
+                  />
+                </div>
+                <div>
+                  <h3>页面已合成</h3>
+                  <p className="muted mt-1 text-sm">点击预览可查看完整图片。</p>
+                  <DownloadButton
+                    assetId={composeAsset}
+                    title={project.data.title}
+                  />
+                </div>
+              </div>
+            ) : savedRender.isFetching ? (
+              <Skeleton />
+            ) : (
+              <p className="field-note mt-5">
+                画面就绪后，点击「合成整页」生成预览。台词溢出时会显示具体原因。
+              </p>
+            )}
+          </Section>
+          <div className="studio-next">
+            <Button variant="ghost" onClick={() => openStep("images")}>
+              ← 回到出图
+            </Button>
           </div>
-        </Section>
+        </div>
       </div>
     </main>
   );

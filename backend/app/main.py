@@ -46,3 +46,12 @@ app.include_router(generation.router)
 async def healthz() -> dict[str, str]:
     """不访问模型或数据库的进程存活检查。"""
     return {"status": "ok"}
+
+
+@app.get("/api/studio/capabilities")
+async def studio_capabilities() -> dict[str, str]:
+    """只公开演示开关，不向客户端提供凭证、URL 或模型信息。"""
+    return {
+        "text": "demo" if settings.text_provider == "mock" else "provider",
+        "images": "demo" if settings.image_provider == "mock" else "provider",
+    }

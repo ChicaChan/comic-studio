@@ -376,6 +376,31 @@ async def test_all_project_routes_require_auth(api, method, path, kwargs):
     assert (await client.request(method, path, **kwargs)).status_code == 401
 
 
+async def test_first_project_accepts_idea_and_rejects_unsupported_formats(owned):
+    client, headers, _project_id, provider, _factory = owned
+    body = {
+        "title": "海边车票",
+        "genre": "日常",
+        "style": "黑白漫画",
+        "idea": "  一只猫在雨夜去海边。  ",
+        "format": "four_panel",
+    }
+    public = await client.get("/api/studio/capabilities")
+    assert public.json() == {"text": "demo", "images": "demo"}
+    created = await client.post("/api/projects", headers=headers, json=body)
+    assert created.status_code == 201
+    project = created.json()
+    assert project["idea"] == body["idea"].strip() and project["format"] == "four_panel"
+    assert not provider.calls
+    base = f"/api/projects/{project['id']}"
+    response = await client.post(f"{base}/inspiration", headers=headers)
+    assert response.status_code == 200
+    assert json.loads(provider.calls[-1]["user"])["idea"] == body["idea"].strip()
+    for update in ({"idea": "猫" * 501}, {"format": "graphic_novel"}):
+        invalid = await client.post("/api/projects", headers=headers, json={**body, **update})
+        assert invalid.status_code == 422
+
+
 async def test_inspiration_apply_storyboard_and_skill_injection(owned):
     client, headers, project_id, provider, _factory = owned
     character_id = await create_character(client, headers, project_id)

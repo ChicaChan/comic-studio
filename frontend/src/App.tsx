@@ -35,7 +35,7 @@ function AppHeader() {
               navigate("/");
             }}
           >
-            <span className="brand-mark">四</span>四格工坊
+            <span className="brand-mark">四</span>漫画工坊
           </a>
           <div className="flex items-center gap-4">
             <span className="user-email">
@@ -131,7 +131,7 @@ export function App() {
         </main>
       )}
       <footer className="app-footer">
-        <span>四格工坊 · 给灵感一个画面</span>
+        <span>漫画工坊 · 给灵感一个画面</span>
         <SkillsReference />
       </footer>
     </>

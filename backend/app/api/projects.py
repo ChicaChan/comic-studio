@@ -5,6 +5,7 @@ from sqlalchemy import delete, select
 
 from app.api.dependencies import CurrentUser, Database, OwnedProject
 from app.api.schemas import ProjectCreate, ProjectPatch, ProjectRead
+from app.core.project_formats import PROJECT_FORMATS
 from app.models import Character, Page, Panel, Project
 
 router = APIRouter(prefix="/api/projects")
@@ -15,7 +16,8 @@ async def create_project(body: ProjectCreate, db: Database, user: CurrentUser):
     project = Project(owner_id=user.id, **body.model_dump())
     db.add(project)
     await db.flush()
-    page = Page(project_id=project.id, index=0, layout="2x2")
+    spec = PROJECT_FORMATS[body.format]
+    page = Page(project_id=project.id, index=0, layout=spec.layout)
     db.add(page)
     await db.flush()
     db.add_all(
@@ -29,7 +31,7 @@ async def create_project(body: ProjectCreate, db: Database, user: CurrentUser):
             shot="",
             dialogue="",
         )
-        for index in range(4)
+        for index in range(spec.panel_count)
     )
     await db.commit()
     return project

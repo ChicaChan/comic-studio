@@ -21,8 +21,6 @@ export function GenerationCard({
   onGenerate,
   busy = false,
   disabled = false,
-  historyOnly = false,
-  onRestore,
 }: {
   panel: Panel;
   job?: Job;
@@ -30,8 +28,6 @@ export function GenerationCard({
   onGenerate?: () => void;
   busy?: boolean;
   disabled?: boolean;
-  historyOnly?: boolean;
-  onRestore: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const client = useQueryClient();
@@ -47,7 +43,6 @@ export function GenerationCard({
     mutationFn: (versionId: number) =>
       api.versions.select(projectId, panel.id, versionId),
     onSuccess: async () => {
-      onRestore();
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.storyboard(projectId) }),
         client.invalidateQueries({
@@ -122,26 +117,6 @@ export function GenerationCard({
     </div>
   );
 
-  if (historyOnly)
-    return (
-      <article className="history-card">
-        <Button
-          variant="ghost"
-          className="w-full justify-between"
-          onClick={() => setExpanded((value) => !value)}
-          aria-expanded={expanded}
-        >
-          第 {panel.index + 1} 格 · 版本历史
-          <span>
-            {expanded
-              ? "收起 −"
-              : `展开 +${versions.data ? `（${versions.data.length}）` : ""}`}
-          </span>
-        </Button>
-        {expanded && history}
-      </article>
-    );
-
   return (
     <article className="generation-row">
       <div className="generation-main">
@@ -204,7 +179,11 @@ export function GenerationCard({
           busy={busy}
           disabled={disabled || active}
         >
-          {job?.status === "failed" ? "重试这一格" : "重绘这一格"}
+          {job?.status === "failed"
+            ? "重试这一格"
+            : selected
+              ? "重绘这一格"
+              : "绘制这一格"}
         </Button>
         <Button
           variant="ghost"
