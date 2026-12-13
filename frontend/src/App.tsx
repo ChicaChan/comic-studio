@@ -4,6 +4,7 @@ import { api, authEvent, getToken, setToken } from "./lib/api";
 import { navigate, usePathname } from "./lib/navigation";
 import { Button, QueryError, Spinner } from "./components/ui";
 import { LoginPage } from "./pages/LoginPage";
+import { UpdatePanel } from "./components/UpdatePanel";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 
@@ -132,6 +133,7 @@ export function App() {
       )}
       <footer className="app-footer">
         <span>漫画工坊 · 给灵感一个画面</span>
+        <UpdatePanel />
         <SkillsReference />
       </footer>
     </>

@@ -1,6 +1,6 @@
 [project]
 name = "comic-studio-backend"
-version = "0.2.0"
+version = "0.3.0"
 description = "中文优先、自托管的四格漫画工作台工程骨架"
 requires-python = ">=3.12"
 dependencies = [

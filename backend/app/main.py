@@ -3,10 +3,11 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import auth, characters, creative, events, generation, projects
+from app.api import auth, characters, creative, events, generation, projects, updates
 from app.core.config import settings
 from app.core.db import engine
 from app.core.image_settings import image_mode, reference_mode
@@ -42,6 +43,18 @@ app.include_router(characters.router)
 app.include_router(creative.router)
 app.include_router(events.router)
 app.include_router(generation.router)
+app.include_router(updates.router)
+
+
+@app.middleware("http")
+async def update_maintenance(request: Request, call_next):
+    if (
+        request.method not in {"GET", "HEAD", "OPTIONS"}
+        and request.url.path not in {"/api/auth/login", "/api/studio/updates"}
+        and updates.maintenance()
+    ):
+        return JSONResponse({"detail": "工坊正在更新，暂时停止写入和新出图"}, status_code=503)
+    return await call_next(request)
 
 
 @app.get("/healthz")

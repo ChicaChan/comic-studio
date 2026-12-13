@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for Comic Studio update requests
+
+[Timer]
+OnBootSec=25s
+OnUnitInactiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

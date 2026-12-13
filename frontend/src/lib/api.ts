@@ -27,6 +27,14 @@ import type {
 } from "./types";
 
 // 仅允许公开的 API 地址进入前端构建，模型密钥不使用 VITE_ 前缀。
+export type UpdateStatus = {
+  enabled: boolean;
+  current: string;
+  available: string | null;
+  queued: boolean;
+  phase: "idle" | "preparing" | "draining" | "installing" | "rolling_back" |
+    "recovery_required" | "done" | "failed" | "checking_error";
+};
 export const baseURL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(
   /\/$/,
   "",
@@ -261,6 +269,10 @@ export const api = {
         { method: "POST" },
       ),
   },
+  updateStatus: (signal?: AbortSignal) =>
+    apiFetch<UpdateStatus>("/studio/updates", { signal }),
+  confirmUpdate: (version: string) =>
+    apiFetch<{ queued: boolean }>("/studio/updates", json("POST", { version })),
   usage: (signal?: AbortSignal) => apiFetch<Usage>("/usage", { signal }),
   compose: (id: number, options: ComposeOptions) =>
     apiFetch<Asset>(
