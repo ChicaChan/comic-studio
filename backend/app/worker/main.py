@@ -13,10 +13,11 @@ from app.core.config import settings
 from app.core.db import engine, session_factory
 from app.core.image_settings import image_mode, image_model, reference_mode
 from app.core.storage import store_png
-from app.models import Asset, GenerationJob, Panel, PanelVersion, Project
+from app.models import Asset, Character, GenerationJob, Panel, PanelVersion, Project
 from app.providers import get_image_provider
 from app.providers.base import ImageProvider
 from app.providers.openai_compat_image import crop_to_size
+from app.providers.reference_sample import REFERENCE_SAMPLE_KIND, sample_prompt
 
 STALE_ERROR = "任务中断，可能因服务重启"
 
@@ -106,13 +107,17 @@ class GenerationWorker:
     async def _execute(self, job_id: int) -> None:
         asset: Asset | None = None
         committed = False
+        is_sample = False
         try:
             async with self.factory() as db:
                 job = await db.get(GenerationJob, job_id)
-                if job.attempts >= 2:
+                is_sample = job.kind == REFERENCE_SAMPLE_KIND
+                if job.attempts >= (1 if is_sample else 2):
                     job.status = "failed"
                     job.finished_at = utc_now()
-                    job.error = job.error or "已达到两次调用上限"
+                    job.error = job.error or (
+                        "样片已尝试一次，请手动重试" if is_sample else "已达到两次调用上限"
+                    )
                     await db.commit()
                     return
                 # 先写入尝试次数，崩溃也不能抹掉已经开始的调用。
@@ -124,7 +129,41 @@ class GenerationWorker:
                 prompt, model = job.prompt, job.model
                 project_id, panel_id = job.project_id, job.panel_id
                 reference_id = job.reference_asset_id
-                if project.format == "event_story":
+                if is_sample and (
+                    project.format != "event_story"
+                    or reference_id is not None
+                    or reference_mode() != "edit"
+                    or model != image_model()
+                ):
+                    job.status = "failed"
+                    job.error = "图片服务未启用参考编辑，请核对配置后重新提交。"
+                    job.finished_at = utc_now()
+                    job.attempts -= 1
+                    await db.commit()
+                    return
+                if is_sample:
+                    panel = await db.get(Panel, panel_id)
+                    characters = list(
+                        await db.scalars(
+                            select(Character)
+                            .where(Character.project_id == project_id)
+                            .order_by(Character.id)
+                        )
+                    )
+                    if (
+                        panel is None
+                        or panel_id not in (project.shot_order or [])
+                        or not characters
+                        or any(character.approved for character in characters)
+                        or sample_prompt(project, panel, characters) != prompt
+                    ):
+                        job.status = "failed"
+                        job.error = "镜头、角色或画风已变化，未调用图片服务。请重新选择样片。"
+                        job.finished_at = utc_now()
+                        job.attempts -= 1
+                        await db.commit()
+                        return
+                if project.format == "event_story" and not is_sample:
                     # A persisted demo job must not run as a live text-only job
                     # after a configuration change or worker restart.
                     mode = image_mode()
@@ -170,13 +209,20 @@ class GenerationWorker:
                     return
             # 即使是自定义 provider，也必须通过真实图像验证及统一裁切。
             data = crop_to_size(data, (768, 768))
-            asset = store_png(data, owner_id, "panel")
+            asset = store_png(data, owner_id, "reference" if is_sample else "panel")
             async with self.factory() as db:
                 job = await db.get(GenerationJob, job_id)
                 if job.status != "running":
                     return
                 db.add(asset)
                 await db.flush()
+                if is_sample:
+                    job.candidate_asset_id = asset.id
+                    job.status = "succeeded"
+                    job.finished_at = utc_now()
+                    await db.commit()
+                    committed = True
+                    return
                 version = PanelVersion(
                     project_id=project_id,
                     panel_id=panel_id,
@@ -199,7 +245,7 @@ class GenerationWorker:
             await self._fail_or_retry(job_id, STALE_ERROR, interrupted=True)
             raise
         except Exception as error:
-            await self._fail_or_retry(job_id, self._safe_error(error))
+            await self._fail_or_retry(job_id, self._safe_error(error), interrupted=is_sample)
         finally:
             if asset is not None and not committed:
                 Path(asset.storage_path).unlink(missing_ok=True)

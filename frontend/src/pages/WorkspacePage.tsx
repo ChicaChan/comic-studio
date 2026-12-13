@@ -24,10 +24,15 @@ import { SourceDetails } from "../components/EventPicker";
 import { ShotSequence } from "../components/ShotSequence";
 import { CompositionEditor } from "../components/CompositionEditor";
 import { ProjectForm } from "../components/ProjectForm";
+import { ReferenceSample } from "../components/ReferenceSample";
 import { CharacterCard } from "../components/CharacterCard";
 import { GenerationCard } from "../components/GenerationCard";
 import { PanelEditor } from "../components/PanelEditor";
-import { comicFilename, DownloadButton, saveFile } from "../components/DownloadButton";
+import {
+  comicFilename,
+  DownloadButton,
+  saveFile,
+} from "../components/DownloadButton";
 import { StudioSteps } from "../components/StudioSteps";
 import { StudioModeNote } from "../components/StudioModeNote";
 import {
@@ -311,6 +316,34 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
       setNotice("主参考已作为这格的原画，没有调用模型。");
     },
   });
+  const latestSample = jobs.data
+    ?.filter((job) => job.kind === "reference-sample")
+    .at(-1);
+  const createSample = useMutation({
+    mutationFn: (input: { panelId: number; replaceJobId?: number }) =>
+      api.generation.referenceSample(
+        projectId,
+        input.panelId,
+        makeKey(),
+        input.replaceJobId,
+      ),
+    onSuccess: async () => {
+      approveSample.reset();
+      await refreshJobs();
+    },
+  });
+  const approveSample = useMutation({
+    mutationFn: (jobId: number) =>
+      api.generation.approveReferenceSample(projectId, jobId),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.characters(projectId) }),
+        client.invalidateQueries({ queryKey: keys.storyboard(projectId) }),
+        client.invalidateQueries({ queryKey: keys.versions(projectId) }),
+      ]);
+      setNotice("已批准样片，并直接用作对应镜头。剩余镜头会沿用这张主参考。");
+    },
+  });
   const activeJobs =
     jobs.data?.some(
       (job) => job.status === "queued" || job.status === "running",
@@ -325,7 +358,9 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
     activeJobs ||
     generateAll.isPending ||
     generateOne.isPending ||
-    useReference.isPending;
+    useReference.isPending ||
+    createSample.isPending ||
+    approveSample.isPending;
   const { readyPanels, renderedCount, hasBeats, imagesReady, suggestedStep } =
     getStoryboardProgress(panelList, format);
   const stage = selectedStep ?? suggestedStep;
@@ -386,13 +421,19 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
   const exportBusy = compose.isPending || slides.isPending;
   const settingsBusy = creativeBusy || imageBusy || exportBusy;
   const cannotExport =
-    !imagesReady || hasDrafts || imageBusy || creativeBusy || savedRender.isFetching;
+    !imagesReady ||
+    hasDrafts ||
+    imageBusy ||
+    creativeBusy ||
+    savedRender.isFetching;
   const hasDetailedStoryboard = panelList.some(
     ({ action, expression, shot, dialogue }) =>
       Boolean(action || expression || shot || dialogue),
   );
   const latestJobByPanel = new Map<number, Job>();
-  for (const job of jobs.data ?? []) latestJobByPanel.set(job.panel_id, job);
+  for (const job of jobs.data ?? [])
+    if (job.kind !== "reference-sample")
+      latestJobByPanel.set(job.panel_id, job);
   const stages = {
     idea: event
       ? "核对报道与改编"
@@ -697,7 +738,7 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
             </summary>
             <p className="field-note">
               {event
-                ? "先选好全篇的样子。上传角色设定图，或一张满意的无对白成图（PNG／JPEG，≤10 MB）并批准。其余镜头都会从这一张图独立绘制。换图后须重新批准，旧图不混入新版。"
+                ? "先选好全篇的样子。可以在「出图」生成一张样片再批准，也可以上传角色设定图或无对白成图（PNG／JPEG，≤10 MB）。换图后须重新批准，旧图不混入新版。"
                 : reference +
                   " 上传 PNG 或 JPEG（≤10 MB）后核对并批准。全篇共用一张主参考，批准新图将替换原选择。修改角色或换图后须重新批准。"}
             </p>
@@ -908,7 +949,7 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
                 {needsReference
                   ? capabilities.data?.reference !== "edit"
                     ? "真实出图需要配置支持参考图编辑的图片 API，不能用纯文字代替。"
-                    : "先上传并批准一张主参考，才能出图。"
+                    : "先从一个镜头生成并批准样片，或上传和批准自己的主参考。"
                   : isDemo
                     ? "演示模式只做流程验证。真实出图必须先批准主参考。"
                     : "每一镜都使用同一张主参考独立出图，不把上一镜当作参考。"}
@@ -917,14 +958,41 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
                 </Button>
               </div>
             )}
-            <p className="field-note mb-4">
-              {characters.data?.some((c) => c.approved)
-                ? "主参考 · " +
-                  characters.data.find((c) => c.approved)?.name +
-                  "。" +
-                  reference
-                : "暂无已批准的主参考。仅使用文字描述，可回到分镜上传参考图。"}
-            </p>
+            {event &&
+              capabilities.data?.reference === "edit" &&
+              approved === null && (
+                <ReferenceSample
+                  panels={panelList}
+                  job={latestSample}
+                  disabled={
+                    activeJobs ||
+                    creativeBusy ||
+                    hasDrafts ||
+                    !characters.data?.length ||
+                    jobs.isPending ||
+                    jobs.isError ||
+                    createSample.isPending ||
+                    approveSample.isPending
+                  }
+                  submitting={createSample.isPending}
+                  approving={approveSample.isPending}
+                  error={createSample.error ?? approveSample.error}
+                  submit={(panelId, replaceJobId) =>
+                    createSample.mutate({ panelId, replaceJobId })
+                  }
+                  approve={(jobId) => approveSample.mutate(jobId)}
+                />
+              )}
+            {!event && (
+              <p className="field-note mb-4">
+                {characters.data?.some((c) => c.approved)
+                  ? "主参考 · " +
+                    characters.data.find((c) => c.approved)?.name +
+                    "。" +
+                    reference
+                  : "暂无已批准的主参考。仅使用文字描述，可回到分镜上传参考图。"}
+              </p>
+            )}
             {!readyPanels && (
               <div className="studio-draft-note">
                 先生成或填写完整分镜，再开始绘制画面。
@@ -1115,9 +1183,12 @@ export function WorkspacePage({ projectId }: { projectId: number }) {
               </Button>
             </div>
             <p className="field-note mt-3">
-              多图包按阅读顺序编号，每张都是独立的 1080 × 1080 PNG，含本镜对白。解压后可按编号上传。
+              多图包按阅读顺序编号，每张都是独立的 1080 × 1080
+              PNG，含本镜对白。解压后可按编号上传。
             </p>
-            <QueryError error={compose.error ?? slides.error ?? savedRender.error} />
+            <QueryError
+              error={compose.error ?? slides.error ?? savedRender.error}
+            />
             {composeAsset !== null ? (
               <div className="compose-result">
                 <div className="compose-preview">

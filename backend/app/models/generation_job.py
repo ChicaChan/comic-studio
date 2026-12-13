@@ -57,6 +57,9 @@ class GenerationJob(IdentityMixin, CreatedAtMixin, Base):
     reference_asset_id: Mapped[int | None] = mapped_column(
         ForeignKey("asset.id"), index=True, comment="入队时固定的参考图资产"
     )
+    candidate_asset_id: Mapped[int | None] = mapped_column(
+        ForeignKey("asset.id"), comment="样片任务输出，仅明确批准后才能成为参考图"
+    )
     error: Mapped[str | None] = mapped_column(Text, comment="最终错误信息，未来写入前须脱敏")
     started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), comment="实际开始时间，供未来恢复与耗时分析使用"

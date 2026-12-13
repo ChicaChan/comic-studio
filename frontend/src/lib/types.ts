@@ -111,6 +111,7 @@ export interface Storyboard {
 }
 export type JobStatus = "queued" | "running" | "succeeded" | "failed";
 export interface Job {
+  candidate_asset_id?: number | null;
   id: number;
   project_id: number;
   panel_id: number;

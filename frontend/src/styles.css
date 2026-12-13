@@ -1589,3 +1589,14 @@ dialog:has(.event-picker) .modal-content { padding:clamp(16px,3vw,32px); }
   .shot-actions { gap:0; margin-left:0; }
   .shot-actions button { font-size:13px; padding:10px 6px; }
 }
+
+.reference-sample { margin: 0 0 18px; padding: 18px; border: 1px solid #a7c5b4; border-radius: 14px; background: #eef7ef; }
+.reference-sample h3 { font-weight: 800; color: var(--studio-ink); margin-bottom: 8px; }
+.reference-sample p { line-height: 1.6; overflow-wrap: anywhere; }
+.sample-preview { display: grid; grid-template-columns: minmax(100px, 190px) minmax(0, 1fr); gap: 12px; align-items: center; margin-top: 16px; }
+.sample-preview .btn { margin-top: 8px; }
+.sample-preview img { max-width: 100%; border-radius: 8px; }
+@media (max-width: 480px) {
+  .sample-preview { grid-template-columns: 1fr; }
+  .sample-preview img { max-height: 200px; }
+}

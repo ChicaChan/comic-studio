@@ -280,6 +280,11 @@ class PanelPatch(StrictModel):
         return self
 
 
+class ReferenceSampleRequest(StrictModel):
+    panel_id: Annotated[int, Field(gt=0)]
+    replace_job_id: Annotated[int, Field(gt=0)] | None = None
+
+
 class JobRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -288,6 +293,7 @@ class JobRead(BaseModel):
     kind: str
     status: str
     attempts: int
+    candidate_asset_id: int | None
     error: str | None
     created_at: datetime
     started_at: datetime | None

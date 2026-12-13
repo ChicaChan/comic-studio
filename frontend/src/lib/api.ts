@@ -32,8 +32,16 @@ export type UpdateStatus = {
   current: string;
   available: string | null;
   queued: boolean;
-  phase: "idle" | "preparing" | "draining" | "installing" | "rolling_back" |
-    "recovery_required" | "done" | "failed" | "checking_error";
+  phase:
+    | "idle"
+    | "preparing"
+    | "draining"
+    | "installing"
+    | "rolling_back"
+    | "recovery_required"
+    | "done"
+    | "failed"
+    | "checking_error";
 };
 export const baseURL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(
   /\/$/,
@@ -251,6 +259,20 @@ export const api = {
         `${panelPath(id, panelId)}/${regenerate ? "regenerate" : "generate"}`,
         generationRequest(key),
       ),
+    referenceSample: (
+      id: number,
+      panelId: number,
+      key: string,
+      replaceJobId?: number,
+    ) =>
+      apiFetch<JobCreated>(`${projectPath(id)}/reference-sample`, {
+        ...json("POST", { panel_id: panelId, replace_job_id: replaceJobId }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      }),
+    approveReferenceSample: (id: number, jobId: number) =>
+      apiFetch<Panel>(`${projectPath(id)}/reference-sample/${jobId}/approve`, {
+        method: "POST",
+      }),
     useReference: (id: number, panelId: number) =>
       apiFetch<Panel>(`${panelPath(id, panelId)}/use-reference`, {
         method: "POST",
@@ -280,10 +302,12 @@ export const api = {
       json("POST", { layout: options.layout, bubbles: options.bubbles }),
     ),
   composeSlides: async (id: number, options: ComposeOptions) =>
-    (await request(
-      `${projectPath(id)}/compose/slides?${new URLSearchParams({ overflow: options.overflow, vertical: String(options.vertical) })}`,
-      json("POST", { layout: "strip", bubbles: options.bubbles }),
-    )).blob(),
+    (
+      await request(
+        `${projectPath(id)}/compose/slides?${new URLSearchParams({ overflow: options.overflow, vertical: String(options.vertical) })}`,
+        json("POST", { layout: "strip", bubbles: options.bubbles }),
+      )
+    ).blob(),
   latestRender: (id: number, signal?: AbortSignal) =>
     apiFetch<SavedRender | null>(`${projectPath(id)}/renders/latest`, {
       signal,

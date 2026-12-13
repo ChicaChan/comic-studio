@@ -7,7 +7,16 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import auth, characters, creative, events, generation, projects, updates
+from app.api import (
+    auth,
+    characters,
+    creative,
+    events,
+    generation,
+    projects,
+    reference_samples,
+    updates,
+)
 from app.core.config import settings
 from app.core.db import engine
 from app.core.image_settings import image_mode, reference_mode
@@ -43,6 +52,7 @@ app.include_router(characters.router)
 app.include_router(creative.router)
 app.include_router(events.router)
 app.include_router(generation.router)
+app.include_router(reference_samples.router)
 app.include_router(updates.router)
 
 

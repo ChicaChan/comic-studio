@@ -116,7 +116,7 @@ def require_event_reference(reference_id: int | None) -> None:
     if reference_mode() != "edit":
         raise HTTPException(status_code=409, detail="事件出图需要配置可用的参考图编辑 API")
     if reference_id is None:
-        raise HTTPException(status_code=409, detail="请先上传并批准一张全篇主参考")
+        raise HTTPException(status_code=409, detail="请先生成或上传并批准一张全篇主参考")
 
 
 async def new_job(project: Project, panel: Panel, key: str, kind: str, db) -> GenerationJob:
