@@ -1,14 +1,17 @@
 """读取当前版本及台词，保存独立的页面资产与合成参数快照。"""
 
+from io import BytesIO
 from pathlib import Path
 from typing import Literal
+from zipfile import ZIP_STORED, ZipFile
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas import Composition
-from app.core.project_formats import CANVAS, suggested_bubble
+from app.core.project_formats import canvas_size, suggested_bubble
 from app.core.storage import store_png
+from app.engine.bubble import DialogueOverflowError
 from app.engine.layout import PanelImage, render_page
 from app.models import Asset, PageRender, Panel, PanelVersion, Project
 
@@ -24,17 +27,13 @@ def render_snapshot(panels: list[Panel]):
     ]
 
 
-async def export_project(
-    db: AsyncSession,
-    project: Project,
-    panels: list[Panel],
-    *,
-    overflow: Literal["error", "truncate"] = "error",
-    vertical: bool = False,
-    plan: Composition,
-) -> Asset:
+async def current_images(
+    db: AsyncSession, project: Project, panels: list[Panel], plan: Composition
+) -> list[PanelImage]:
+    if len(plan.bubbles) != len(panels):
+        raise ValueError("分镜数量已变化，请刷新后再排版")
     images = []
-    for panel in panels:
+    for position, panel in enumerate(panels):
         asset = await db.scalar(
             select(Asset)
             .join(PanelVersion, PanelVersion.asset_id == Asset.id)
@@ -47,13 +46,51 @@ async def export_project(
             )
         )
         if asset is None:
-            raise ValueError("四格必须全部具有成功的当前图像版本")
-        bubble = plan.bubbles[panel.index]
+            raise ValueError("每个镜头都需要成功的当前图像版本")
+        bubble = plan.bubbles[position]
         if bubble == "auto":
-            bubble = suggested_bubble(panel.index, panel.shot)
+            bubble = suggested_bubble(position, panel.shot)
         images.append(
             PanelImage(Path(asset.storage_path).read_bytes(), panel.dialogue, bubble, panel.reply)
         )
+    return images
+
+
+async def export_slides(
+    db: AsyncSession,
+    project: Project,
+    panels: list[Panel],
+    *,
+    plan: Composition,
+    overflow: Literal["error", "truncate"] = "error",
+    vertical: bool = False,
+) -> bytes:
+    """Render each current shot with its own lettering; archive without changing saved renders."""
+    images = await current_images(db, project, panels, plan)
+    result = BytesIO()
+    with ZipFile(result, "w", compression=ZIP_STORED) as archive:
+        for position, image in enumerate(images, 1):
+            try:
+                data = await render_page(
+                    [image], overflow=overflow, vertical=vertical, layout="slide"
+                )
+            except DialogueOverflowError:
+                raise DialogueOverflowError(f"第 {position} 镜气泡台词超出容量") from None
+            archive.writestr(f"{position:02}.png", data)
+    return result.getvalue()
+
+
+async def export_project(
+    db: AsyncSession,
+    project: Project,
+    panels: list[Panel],
+    *,
+    overflow: Literal["error", "truncate"] = "error",
+    vertical: bool = False,
+    plan: Composition,
+) -> Asset:
+    width, height = canvas_size(plan.layout, len(panels))
+    images = await current_images(db, project, panels, plan)
     data = await render_page(
         images, overflow=overflow, vertical=vertical, layout=plan.layout, title=project.title
     )
@@ -68,8 +105,8 @@ async def export_project(
                 asset_id=asset.id,
                 layout_params={
                     **plan.model_dump(),
-                    "width": CANVAS[plan.layout][0],
-                    "height": CANVAS[plan.layout][1],
+                    "width": width,
+                    "height": height,
                     "vertical": vertical,
                     "overflow": overflow,
                     "title": project.title,

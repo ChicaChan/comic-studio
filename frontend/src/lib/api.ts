@@ -4,6 +4,9 @@ import type {
   CharacterInput,
   ComposeOptions,
   Credentials,
+  EventInput,
+  RealEvent,
+  SequenceEdit,
   InspirationCandidate,
   InspirationResult,
   Job,
@@ -208,7 +211,20 @@ export const api = {
         json("POST", candidate),
       ),
   },
+  events: {
+    list: (signal?: AbortSignal) =>
+      apiFetch<RealEvent[]>("/studio/events", { signal }),
+    adapt: (id: string) =>
+      apiFetch<Project>(
+        "/studio/events/" + encodeURIComponent(id) + "/adapt",
+        json("POST"),
+      ),
+    import: (body: EventInput) =>
+      apiFetch<Project>("/studio/events/import", json("POST", body)),
+  },
   storyboard: {
+    sequence: (id: number, body: SequenceEdit) =>
+      apiFetch<Storyboard>(projectPath(id) + "/sequence", json("POST", body)),
     get: (id: number, signal?: AbortSignal) =>
       apiFetch<Storyboard>(`${projectPath(id)}/storyboard`, { signal }),
     generate: (id: number) =>
@@ -227,6 +243,10 @@ export const api = {
         `${panelPath(id, panelId)}/${regenerate ? "regenerate" : "generate"}`,
         generationRequest(key),
       ),
+    useReference: (id: number, panelId: number) =>
+      apiFetch<Panel>(`${panelPath(id, panelId)}/use-reference`, {
+        method: "POST",
+      }),
     jobs: (id: number, signal?: AbortSignal) =>
       apiFetch<Job[]>(`${projectPath(id)}/jobs`, { signal }),
   },
@@ -247,6 +267,11 @@ export const api = {
       `${projectPath(id)}/compose?${new URLSearchParams({ overflow: options.overflow, vertical: String(options.vertical) })}`,
       json("POST", { layout: options.layout, bubbles: options.bubbles }),
     ),
+  composeSlides: async (id: number, options: ComposeOptions) =>
+    (await request(
+      `${projectPath(id)}/compose/slides?${new URLSearchParams({ overflow: options.overflow, vertical: String(options.vertical) })}`,
+      json("POST", { layout: "strip", bubbles: options.bubbles }),
+    )).blob(),
   latestRender: (id: number, signal?: AbortSignal) =>
     apiFetch<SavedRender | null>(`${projectPath(id)}/renders/latest`, {
       signal,

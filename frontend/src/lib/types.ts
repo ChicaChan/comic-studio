@@ -30,7 +30,35 @@ export interface ProjectInput {
   style: string;
   language: string;
 }
+export interface EventInput {
+  title: string;
+  source_name: string;
+  source_url: string;
+  published_at: string;
+  summary: string;
+  facts: string[];
+  unknowns: string[];
+  cast?: string;
+  props?: string;
+  adaptation_hook?: string;
+}
+
+export interface RealEvent extends EventInput {
+  id: string;
+  cast: string;
+  props: string;
+  adaptation_hook: string;
+  beats: string[];
+}
+
+export interface SequenceEdit {
+  panel_id: number;
+  operation: "insert" | "remove" | "earlier" | "later";
+  expected: number[];
+}
+
 export interface Project extends ProjectInput {
+  source_event?: RealEvent | null;
   id: number;
   owner_id: number;
   created_at?: string;
@@ -103,6 +131,7 @@ export interface PanelVersion {
   panel_id: number;
   asset_id: number | null;
   model: string;
+  reference_asset_id?: number | null;
   prompt: string;
   status: JobStatus;
   error: string | null;
@@ -132,5 +161,5 @@ export type SavedRender = ComposeOptions & { asset_id: number };
 export interface StudioCapabilities {
   text: "demo" | "provider";
   reference: "off" | "edit" | "mock";
-  images: "demo" | "provider";
+  images: "demo" | "provider" | "unconfigured";
 }

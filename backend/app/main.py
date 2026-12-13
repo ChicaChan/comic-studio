@@ -6,9 +6,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from app.api import auth, characters, creative, generation, projects
+from app.api import auth, characters, creative, events, generation, projects
 from app.core.config import settings
 from app.core.db import engine
+from app.core.image_settings import image_mode, reference_mode
 from app.engine.layout import close_browser, ensure_browser
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(characters.router)
 app.include_router(creative.router)
+app.include_router(events.router)
 app.include_router(generation.router)
 
 
@@ -52,7 +54,7 @@ async def healthz() -> dict[str, str]:
 async def studio_capabilities() -> dict[str, str]:
     """只公开演示开关，不向客户端提供凭证、URL 或模型信息。"""
     return {
-        "reference": "mock" if settings.image_provider == "mock" else settings.image_reference_mode,
+        "reference": reference_mode(),
         "text": "demo" if settings.text_provider == "mock" else "provider",
-        "images": "demo" if settings.image_provider == "mock" else "provider",
+        "images": image_mode(),
     }

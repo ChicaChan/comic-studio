@@ -28,7 +28,19 @@ export const DEFAULT_PROJECT_FORMAT = {
   },
 } as const satisfies ProjectFormat;
 
+export const EVENT_STORY = {
+  ...DEFAULT_PROJECT_FORMAT,
+  id: "event_story",
+  label: "事件故事",
+  panelCount: 0,
+  steps: [
+    { id: "idea", title: "原事件" },
+    ...DEFAULT_PROJECT_FORMAT.steps.slice(1),
+  ],
+} as const satisfies ProjectFormat;
+
 export const PROJECT_FORMATS = {
+  event_story: EVENT_STORY,
   [DEFAULT_PROJECT_FORMAT.id]: DEFAULT_PROJECT_FORMAT,
 } as const;
 
@@ -46,12 +58,15 @@ export function getStoryboardProgress(
   panels: readonly Panel[],
   format: ProjectFormat = DEFAULT_PROJECT_FORMAT,
 ) {
+  const expected =
+    format.id === "event_story" ? panels.length : format.panelCount;
   const complete =
-    panels.length === format.panelCount &&
-    new Set(panels.map(({ index }) => index)).size === format.panelCount &&
+    expected >= 2 &&
+    expected <= 16 &&
+    panels.length === expected &&
+    new Set(panels.map(({ index }) => index)).size === expected &&
     panels.every(
-      ({ index }) =>
-        Number.isInteger(index) && index >= 0 && index < format.panelCount,
+      ({ index }) => Number.isInteger(index) && index >= 0 && index < expected,
     );
   const readyPanels =
     complete &&
@@ -63,7 +78,7 @@ export function getStoryboardProgress(
     (panel) => panel.current_version_id !== null,
   ).length;
   const hasBeats = panels.some((panel) => panel.scene.trim());
-  const imagesReady = complete && renderedCount === format.panelCount;
+  const imagesReady = complete && renderedCount === expected;
   const suggestedStep: StudioStep = imagesReady
     ? "export"
     : readyPanels

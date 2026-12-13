@@ -1,7 +1,8 @@
 """接口输入与模型输出各自严格校验，不以默认值修补模型缺项。"""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -15,6 +16,7 @@ from pydantic import (
 
 from app.core.project_formats import (
     DEFAULT_PROJECT_FORMAT,
+    MAX_SHOTS,
     PROJECT_FORMATS,
     Bubble,
     Layout,
@@ -96,7 +98,45 @@ class ProjectPatch(StrictModel):
         return value
 
 
+class EventInput(StrictModel):
+    title: Title
+    source_name: Title
+    source_url: Annotated[NonEmpty, Field(max_length=2048)]
+    published_at: str
+    summary: Annotated[NonEmpty, Field(max_length=500)]
+    facts: Annotated[list[Title], Field(min_length=2, max_length=MAX_SHOTS)]
+    unknowns: Annotated[list[Title], Field(max_length=10)] = Field(default_factory=list)
+    adaptation_hook: Title = "以虚构角色改编，保留事件经过，不补写未经证实的结局。"
+    cast: Title = "主角穿靛蓝外套、戴圆框眼镜，每镜固定发型与比例，人物为虚构。"
+    props: Title = "重复出现的物件保持同一颜色、外形和大小比例。"
+
+    @field_validator("published_at")
+    @classmethod
+    def check_date(cls, value: str) -> str:
+        return date.fromisoformat(value).isoformat()
+
+    @field_validator("source_url")
+    @classmethod
+    def check_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            not value.startswith("https://")
+            or not parsed.hostname
+            or parsed.username is not None
+            or "\\" in value
+            or any(c.isspace() for c in value)
+        ):
+            raise ValueError("原报道链接必须是有效的 HTTPS 网址")
+        return value
+
+
+class RealEvent(EventInput):
+    id: Title
+    beats: Annotated[list[Title], Field(max_length=MAX_SHOTS)] = Field(default_factory=list)
+
+
 class ProjectRead(ProjectCreate):
+    source_event: RealEvent | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     owner_id: int
@@ -147,8 +187,14 @@ class AssetRead(BaseModel):
 class Composition(StrictModel):
     layout: Layout = "2x2"
     bubbles: Annotated[
-        list[Bubble | Literal["auto"]], Field(min_length=PANEL_COUNT, max_length=PANEL_COUNT)
+        list[Bubble | Literal["auto"]], Field(min_length=2, max_length=MAX_SHOTS)
     ] = Field(default_factory=lambda: ["auto"] * PANEL_COUNT)
+
+    @model_validator(mode="after")
+    def valid_layout(self):
+        if self.layout != "strip" and len(self.bubbles) != PANEL_COUNT:
+            raise ValueError("此画幅需要恰好四格")
+        return self
 
 
 class SavedRenderRead(Composition):
@@ -181,6 +227,16 @@ class StoryboardResult(StrictModel):
     panels: Annotated[list[PanelContent], Field(min_length=PANEL_COUNT, max_length=PANEL_COUNT)]
 
 
+class EventBoard(StrictModel):
+    panels: Annotated[list[PanelContent], Field(min_length=2, max_length=MAX_SHOTS)]
+
+
+class EditSequence(StrictModel):
+    expected: Annotated[list[int], Field(min_length=2, max_length=MAX_SHOTS)]
+    operation: Literal["insert", "remove", "earlier", "later"]
+    panel_id: int
+
+
 class PanelRead(BaseModel):
     """新建项目的空格也可读取，生成结果另用非空模型校验。"""
 
@@ -202,7 +258,7 @@ class PanelRead(BaseModel):
 
 
 class StoryboardRead(BaseModel):
-    panels: Annotated[list[PanelRead], Field(min_length=PANEL_COUNT, max_length=PANEL_COUNT)]
+    panels: Annotated[list[PanelRead], Field(min_length=2, max_length=MAX_SHOTS)]
 
 
 class PanelPatch(StrictModel):
@@ -243,6 +299,7 @@ class PanelVersionRead(BaseModel):
     id: int
     panel_id: int
     asset_id: int | None
+    reference_asset_id: int | None
     model: str
     prompt: str
     status: str
@@ -289,4 +346,5 @@ class PitchResult(StrictModel):
 
 
 class StartProject(ProjectCreate):
+    format: Literal["four_panel"] = DEFAULT_PROJECT_FORMAT
     pitch: Pitch | None = None

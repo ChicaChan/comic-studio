@@ -44,21 +44,24 @@ export function CompositionEditor({
   change: (value: ComposeOptions) => void;
   disabled: boolean;
 }) {
-  const recommended = title.length <= 16 ? "mobile" : "2x2";
+  const recommended =
+    panels.length !== 4 ? "strip" : title.length <= 16 ? "mobile" : "2x2";
   return (
     <fieldset className="composition" disabled={disabled}>
       <div className="pick-tools">
         <b>画幅</b>
-        {(Object.keys(layouts) as (keyof typeof layouts)[]).map((layout) => (
-          <button
-            key={layout}
-            aria-pressed={layout === value.layout}
-            onClick={() => change({ ...value, layout })}
-          >
-            {layouts[layout]}
-            {layout === recommended ? " · 推荐" : ""}
-          </button>
-        ))}
+        {(Object.keys(layouts) as (keyof typeof layouts)[])
+          .filter((layout) => panels.length === 4 || layout === "strip")
+          .map((layout) => (
+            <button
+              key={layout}
+              aria-pressed={layout === value.layout}
+              onClick={() => change({ ...value, layout })}
+            >
+              {layouts[layout]}
+              {layout === recommended ? " · 推荐" : ""}
+            </button>
+          ))}
       </div>
       <div className="position-grid">
         {panels.map((panel, i) => {
@@ -83,7 +86,7 @@ export function CompositionEditor({
                 )}
               </div>
               <div>
-                <b>0{i + 1}</b>
+                <b>{String(i + 1).padStart(2, "0")}</b>
                 {spoken ? (
                   <select
                     aria-label={"第 " + (i + 1) + " 格气泡"}
@@ -118,7 +121,7 @@ export function CompositionEditor({
         })}
       </div>
       <small>
-        按镜头描述建议位置，接话放在对角下方。手机画幅显示项目标题，实际裁切和换行以合成图为准。
+        按镜头描述建议位置，接话放在对角下方。实际裁切和换行以合成图为准。
       </small>
     </fieldset>
   );

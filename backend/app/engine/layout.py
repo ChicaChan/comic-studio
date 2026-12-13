@@ -11,7 +11,7 @@ from playwright.async_api import Browser, Playwright, async_playwright
 from playwright.async_api import Error as PlaywrightError
 
 from app.core.config import settings
-from app.core.project_formats import CANVAS, Bubble, Layout
+from app.core.project_formats import Bubble, Layout, canvas_size
 from app.engine.bubble import DialogueOverflowError, check_bubbles
 
 _browser: Browser | None = None
@@ -108,16 +108,19 @@ async def render_page(
     *,
     overflow: Literal["error", "truncate"] = "error",
     vertical: bool = False,
-    layout: Layout = "2x2",
+    layout: Layout | Literal["slide"] = "2x2",
     title: str = "",
 ) -> bytes:
-    """将四张图和当前台词截图为所选版式的 PNG。"""
-    if len(panels) != 4:
-        raise ValueError("合成必须提供恰好四格")
+    """按镜头数与版式计算尺寸，四格兼容旧画幅。"""
     if layout == "mobile" and len(title) > 16:
         raise DialogueOverflowError("手机页标题限 16 字，请缩短项目标题或选择无标题画幅")
+    if layout == "slide":
+        if len(panels) != 1:
+            raise ValueError("每张滑图仅包含一镜")
+        width, height = 1080, 1080
+    else:
+        width, height = canvas_size(layout, len(panels))
     browser = await ensure_browser()
-    width, height = CANVAS[layout]
     context = await browser.new_context(
         viewport={"width": width, "height": height},
         device_scale_factor=1,

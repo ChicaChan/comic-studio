@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.core.config import settings
 from app.core.db import engine, session_factory
+from app.core.image_settings import image_mode, image_model, reference_mode
 from app.core.storage import store_png
 from app.models import Asset, GenerationJob, Panel, PanelVersion, Project
 from app.providers import get_image_provider
@@ -123,6 +124,19 @@ class GenerationWorker:
                 prompt, model = job.prompt, job.model
                 project_id, panel_id = job.project_id, job.panel_id
                 reference_id = job.reference_asset_id
+                if project.format == "event_story":
+                    # A persisted demo job must not run as a live text-only job
+                    # after a configuration change or worker restart.
+                    mode = image_mode()
+                    if model != image_model() or (
+                        mode != "demo" and (reference_id is None or reference_mode() != "edit")
+                    ):
+                        job.status = "failed"
+                        job.error = "事件出图配置已变化，请核对主参考和图片服务后重新提交。"
+                        job.finished_at = utc_now()
+                        job.attempts -= 1
+                        await db.commit()
+                        return
                 reference = None
                 if reference_id is not None:
                     reference = await db.scalar(
@@ -146,7 +160,11 @@ class GenerationWorker:
                         raise
                     await self._fail_or_retry(
                         job_id,
-                        "图像服务拒绝参考编辑，请检查服务能力或撤销批准后用文字重绘。",
+                        (
+                            "图像服务拒绝参考编辑。事件故事不会改用纯文字，请检查服务后重试。"
+                            if project.format == "event_story"
+                            else "图像服务拒绝参考编辑，请检查服务能力或撤销批准后用文字重绘。"
+                        ),
                         interrupted=True,
                     )
                     return
