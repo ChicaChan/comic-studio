@@ -1,6 +1,7 @@
 """后端独占的环境配置，不向浏览器暴露模型密钥。"""
 
 from pathlib import Path
+from tomllib import loads as read_toml
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
@@ -9,6 +10,12 @@ from sqlalchemy.engine import make_url
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DAILY_QUOTA = 20
+APP_VERSION = (
+    "v"
+    + read_toml(
+        (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8")
+    )["project"]["version"]
+)
 
 
 class Settings(BaseSettings):
@@ -38,6 +45,10 @@ class Settings(BaseSettings):
     default_daily_quota: int = Field(default=DEFAULT_DAILY_QUOTA, ge=0)
     chromium_executable_path: str | None = None
     render_prewarm_browser: bool = False
+    app_version: str = APP_VERSION
+    update_admin_user_id: int = Field(default=0, ge=0)
+    update_inbox: Path = Path("/run/comic-updates/inbox")
+    update_status_path: Path = Path("/run/comic-updates/status/status.json")
 
     @field_validator("database_url")
     @classmethod

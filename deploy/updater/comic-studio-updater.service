@@ -1,0 +1,14 @@
+[Unit]
+Description=Comic Studio release updater (host only)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/comic-studio-updater.conf
+ExecStart=/usr/bin/python3 /opt/comic-studio-updater/update.py --checkout ${COMIC_CHECKOUT} --project ${COMIC_PROJECT}
+TimeoutStartSec=20min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes

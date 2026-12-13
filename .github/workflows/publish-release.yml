@@ -1,0 +1,57 @@
+name: Publish versioned Comic Studio images
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  packages: write
+concurrency:
+  group: comic-studio-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Check release versions and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD origin/master
+          python - <<'PY'
+          import json, os, re, tomllib
+          from pathlib import Path
+          tag = os.environ["GITHUB_REF_NAME"]
+          assert re.fullmatch(r"v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})", tag)
+          front = json.loads(Path("frontend/package.json").read_text())["version"]
+          back = tomllib.loads(Path("backend/pyproject.toml").read_text())["project"]["version"]
+          assert front == back == tag[1:], "Version tag and application versions must match"
+          PY
+      - name: Build and publish by immutable image digest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          backend="$prefix-backend:$tag"
+          frontend="$prefix-frontend:$tag"
+          docker build --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" --label org.opencontainers.image.version="$tag" -f backend/Dockerfile -t "$backend" .
+          docker build --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" --label org.opencontainers.image.version="$tag" -t "$frontend" frontend
+          docker push "$backend" | tee /tmp/comic-backend-push
+          docker push "$frontend" | tee /tmp/comic-frontend-push
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          manifest = {"version": os.environ["GITHUB_REF_NAME"]}
+          for kind in ("backend", "frontend"):
+              matches = re.findall(r"digest: (sha256:[a-f0-9]{64})", Path(f"/tmp/comic-{kind}-push").read_text())
+              assert len(matches) == 1, "Expected exactly one published digest"
+              manifest[kind] = matches[0]
+          Path("comic-release.json").write_text(json.dumps(manifest))
+          PY
+          gh release create "$tag" comic-release.json --verify-tag --generate-notes --latest

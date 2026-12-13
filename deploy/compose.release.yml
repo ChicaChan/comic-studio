@@ -1,0 +1,21 @@
+# Layer over docker-compose.yml. Images are pinned by the host updater; --no-build is required.
+services:
+  backend:
+    image: ${COMIC_BACKEND_IMAGE:?use the release updater}
+    pull_policy: never
+    environment:
+      APP_VERSION: ${COMIC_VERSION:?use the release updater}
+    volumes:
+      - /var/lib/comic-studio-updater/inbox:/run/comic-updates/inbox:rw
+      - /var/lib/comic-studio-updater/status:/run/comic-updates/status:ro
+  worker:
+    image: ${COMIC_BACKEND_IMAGE:?use the release updater}
+    pull_policy: never
+  frontend:
+    image: ${COMIC_FRONTEND_IMAGE:?use the release updater}
+    pull_policy: never
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
