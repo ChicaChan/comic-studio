@@ -46,16 +46,16 @@ export function LoginPage() {
     <main className="login-shell">
       <div className="login-intro">
         <a href="/login" className="brand">
-          <span className="brand-mark">四</span>漫画工坊
+          <span className="brand-mark">漫</span>漫画工坊
         </a>
         <span className="eyebrow mt-16 block">让一个小小的念头，变成故事</span>
         <h1>
-          你的灵感，
+          真实的故事，
           <br />
-          刚好够画四格。
+          值得一镜一镜画。
         </h1>
         <p>
-          从三个备选故事中挑一个。构思角色、编排分镜、生成画面，
+          选一件真事，或从四格灵感开始。设定角色、编排分镜、生成画面，
           <br className="hidden sm:block" />
           在这里完成属于你的第一篇漫画。
         </p>
@@ -137,7 +137,7 @@ export function LoginPage() {
           </Button>
         </form>
         <p className="text-xs muted mt-7 text-center">
-          一页四格，一个完整的小世界。
+          故事有长短，镜头跟着情节走。
         </p>
       </div>
       {showSample && <SampleComicDialog onClose={() => setShowSample(false)} />}

@@ -9,14 +9,34 @@ from fastapi import APIRouter, HTTPException, Response, UploadFile
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select, text, update
 
+from app.api.creative import lock_storyboard_write
 from app.api.dependencies import Database, OwnedProject
 from app.api.schemas import AssetRead, CharacterCreate, CharacterPatch, CharacterRead, Review
 from app.core.config import settings
-from app.models import Asset, Character, Project
+from app.models import Asset, Character, Panel, PanelVersion, Project
 
 router = APIRouter(prefix="/api/projects/{project_id}/characters")
 UPLOAD_LIMIT = 10 * 1024 * 1024
 ALLOWED_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG"}
+
+
+async def invalidate_changed_reference(project_id: int, reference_id: int | None, db) -> None:
+    """Make every incompatible image pending without deleting image or job history."""
+    if reference_id is None:
+        # Revocation invalidates all selections, including any old demo selections.
+        await db.execute(
+            update(Panel).where(Panel.project_id == project_id).values(current_version_id=None)
+        )
+        return
+    obsolete = select(PanelVersion.id).where(
+        PanelVersion.project_id == project_id,
+        PanelVersion.reference_asset_id.is_distinct_from(reference_id),
+    )
+    await db.execute(
+        update(Panel)
+        .where(Panel.project_id == project_id, Panel.current_version_id.in_(obsolete))
+        .values(current_version_id=None)
+    )
 
 
 async def find_character(character_id: int, project: Project, db) -> Character:
@@ -52,7 +72,11 @@ async def update_character(
     project: OwnedProject,
     db: Database,
 ):
+    if project.format == "event_story":
+        await lock_storyboard_write(project.id, db)
     character = await find_character(character_id, project, db)
+    if project.format == "event_story" and character.approved:
+        await invalidate_changed_reference(project.id, None, db)
     character.approved = False
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(character, field, value)
@@ -62,7 +86,11 @@ async def update_character(
 
 @router.delete("/{character_id}", status_code=204)
 async def delete_character(character_id: int, project: OwnedProject, db: Database):
+    if project.format == "event_story":
+        await lock_storyboard_write(project.id, db)
     character = await find_character(character_id, project, db)
+    if project.format == "event_story" and character.approved:
+        await invalidate_changed_reference(project.id, None, db)
     await db.delete(character)
     await db.commit()
     return Response(status_code=204)
@@ -98,7 +126,6 @@ async def upload_reference(
     project: OwnedProject,
     db: Database,
 ):
-    character = await find_character(character_id, project, db)
     if file.content_type not in ALLOWED_FORMATS:
         raise HTTPException(status_code=415, detail="只接受 image/png 或 image/jpeg")
     directory = settings.asset_directory
@@ -118,6 +145,9 @@ async def upload_reference(
         width, height = inspect_image(path, file.content_type)
         with path.open("rb") as source:
             sha256 = hashlib.file_digest(source, "sha256").hexdigest()
+        if project.format == "event_story":
+            await lock_storyboard_write(project.id, db)
+        character = await find_character(character_id, project, db)
         asset = Asset(
             owner_id=project.owner_id,
             kind="reference",
@@ -130,6 +160,8 @@ async def upload_reference(
         )
         db.add(asset)
         await db.flush()
+        if project.format == "event_story" and character.approved:
+            await invalidate_changed_reference(project.id, None, db)
         character.approved = False
         character.reference_asset_id = asset.id
         await db.commit()
@@ -144,7 +176,10 @@ async def upload_reference(
 
 @router.put("/{character_id}/review", response_model=CharacterRead)
 async def review_reference(character_id: int, body: Review, project: OwnedProject, db: Database):
-    await db.execute(text("BEGIN IMMEDIATE"))
+    if project.format == "event_story":
+        await lock_storyboard_write(project.id, db)
+    else:
+        await db.execute(text("BEGIN IMMEDIATE"))
     character = await find_character(character_id, project, db)
     if character.reference_asset_id != body.asset_id:
         raise HTTPException(status_code=409, detail="参考图已更换，请刷新后核对")
@@ -154,6 +189,11 @@ async def review_reference(character_id: int, body: Review, project: OwnedProjec
             .where(Character.project_id == project.id, Character.id != character_id)
             .values(approved=False)
         )
+    if project.format == "event_story":
+        if body.approved:
+            await invalidate_changed_reference(project.id, body.asset_id, db)
+        elif character.approved:
+            await invalidate_changed_reference(project.id, None, db)
     character.approved = body.approved
     await db.commit()
     return character

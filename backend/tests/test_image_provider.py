@@ -112,3 +112,48 @@ async def test_provider_propagates_http_failure(image_settings):
     )
     with pytest.raises(httpx.HTTPStatusError):
         await provider.generate("画面", "40x40")
+
+
+async def test_sunburst_native_wire_parameters_and_square_normalization(
+    image_settings, monkeypatch
+):
+    from email import policy
+    from email.parser import BytesParser
+
+    model = "gpt-image-2.6-sunburst"
+    monkeypatch.setattr(settings, "image_model", model)
+    requests = []
+    source = picture((120, 60))
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(source).decode()}]})
+
+    provider = OpenAICompatImageProvider(transport=httpx.MockTransport(respond))
+    generated = await provider.generate("画面", (768, 768))
+    assert requests[0].url.path == "/v1/images/generations"
+    assert json.loads(requests[0].content) == {
+        "model": model,
+        "prompt": "画面",
+        "size": "1024x1024",
+        "output_format": "png",
+        "n": 1,
+    }
+    assert Image.open(io.BytesIO(generated)).size == (768, 768)
+    edited = await provider.edit("换镜头，不换角色", source, [])
+    request = requests[1]
+    assert request.url.path == "/v1/images/edits"
+    body = BytesParser(policy=policy.default).parsebytes(
+        f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode() + request.content
+    )
+    parts = {
+        part.get_param("name", header="content-disposition"): part for part in body.iter_parts()
+    }
+    assert set(parts) == {"model", "prompt", "n", "output_format", "size", "image[]"}
+    assert parts["image[]"].get_payload(decode=True) == source
+    assert parts["image[]"].get_content_type() == "image/png"
+    assert parts["size"].get_content().strip() == "1024x1024"
+    assert parts["output_format"].get_content().strip() == "png"
+    assert parts["n"].get_content().strip() == "1"
+    assert parts["model"].get_content().strip() == model
+    assert Image.open(io.BytesIO(edited)).size == (1024, 1024)

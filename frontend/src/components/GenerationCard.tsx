@@ -21,6 +21,7 @@ export function GenerationCard({
   onGenerate,
   busy = false,
   disabled = false,
+  anchor,
 }: {
   panel: Panel;
   job?: Job;
@@ -28,6 +29,7 @@ export function GenerationCard({
   onGenerate?: () => void;
   busy?: boolean;
   disabled?: boolean;
+  anchor?: { id: number | null; disabled: boolean; use: () => void };
 }) {
   const [expanded, setExpanded] = useState(false);
   const client = useQueryClient();
@@ -75,7 +77,14 @@ export function GenerationCard({
             <div className="version-copy">
               <strong>版本 #{version.id}</strong>
               <span>{formatDate(version.created_at)}</span>
-              <small className="muted">{version.model}</small>
+              <small className="muted">
+                {version.model === "approved-reference"
+                  ? "已批准的参考原图"
+                  : version.model}
+              </small>
+              {anchor && (version.reference_asset_id ?? null) !== anchor.id && (
+                <small className="muted">不同主参考 · 仅可查看</small>
+              )}
             </div>
             {version.status === "succeeded" && (
               <Button
@@ -87,6 +96,10 @@ export function GenerationCard({
                 disabled={
                   version.id === panel.current_version_id ||
                   selectVersion.isPending ||
+                  Boolean(
+                    anchor &&
+                    (version.reference_asset_id ?? null) !== anchor.id,
+                  ) ||
                   disabled ||
                   active
                 }
@@ -192,6 +205,15 @@ export function GenerationCard({
         >
           {expanded ? "收起版本历史 −" : "版本历史 +"}
         </Button>
+        {anchor?.id != null && !selected && (
+          <Button
+            variant="ghost"
+            disabled={anchor.disabled || active}
+            onClick={anchor.use}
+          >
+            用主参考原图作此镜
+          </Button>
+        )}
         {job && <span className="muted text-xs">调用 {job.attempts} 次</span>}
       </div>
       {expanded && history}

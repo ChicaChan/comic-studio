@@ -1527,3 +1527,65 @@ dialog:has(.picker) .modal-content { padding:clamp(16px,3vw,36px); }
   .pick-tools button:not(.btn) { padding:8px; }
   .pick-tools .btn { margin-left:0; }
 }
+
+/* 事件选题：左侧目录，右侧核对来源；窄屏横向翻选题。 */
+dialog:has(.event-picker) { width:min(1040px,calc(100% - 24px)); background:#fcfbf6; color:var(--studio-ink); }
+dialog:has(.event-picker) .modal-content { padding:clamp(16px,3vw,32px); }
+.event-picker, .event-import { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+.event-grid { display:grid; grid-template-columns: 32% minmax(0,1fr); gap:18px; }
+.event-grid nav { display:flex; flex-direction:column; gap:8px; }
+.event-grid nav button {
+  display:flex; align-items:flex-start; text-align:left; gap:12px; border-radius:12px;
+  border:1px solid #d8e2d8; padding:16px; line-height:1.55; font-size:15px;
+}
+.event-grid nav button[aria-pressed=true] { background:var(--studio-ink); color:#fffdf6; }
+.event-grid nav button span, .shot-number { font:bold italic 24px/1.1 Georgia,serif; color:#976122; }
+.event-grid nav button[aria-pressed=true] span { color:var(--studio-amber); }
+.event-grid article { background:white; border:1px solid #d8e2d8; border-radius:16px; padding:clamp(16px,2vw,28px); }
+.source-details { overflow-wrap:anywhere; font-size:15px; line-height:1.75; color:#344b3e; }
+.source-details h3 { margin:8px 0 18px; font:800 clamp(21px,2vw,28px)/1.4 var(--studio-display); color:var(--studio-ink); }
+.source-details ol { list-style:decimal; padding-inline-start:20px; }
+.source-details li { margin-top:5px; }
+.source-details li::marker { font:italic 17px Georgia; color:#9c671b; }
+.source-details h4 { font-weight:800; font-size:13px; letter-spacing:.06em; margin:16px 0 4px; }
+.source-boundary { background:#fff5d9; border-left:3px solid #edc464; padding:12px 16px; margin-top:14px; color:#6b4c1a; font-size:14px; }
+.source-boundary h4 { margin-top:0; }
+.source-credit,.event-more { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; color:#5b6a61; font-size:13px; }
+.source-credit a,.event-more a { text-decoration:underline; text-underline-offset:3px; }
+.event-grid article .btn { margin-top:20px; width:100%; }
+.event-import > p { font-size:14px; line-height:1.7; color:var(--studio-muted); }
+.event-import p[role=alert] { color:#a43b2a; }
+.continuity { display:grid; gap:9px; margin:0 0 12px; padding:16px 20px; background:#e9f2eb; border:1px solid #d4e2d6; border-radius:12px; }
+.continuity div { display:grid; grid-template-columns:5em minmax(0,1fr); gap:4px; font-size:14px; line-height:1.7; overflow-wrap:anywhere; color:var(--studio-ink); }
+.continuity div:last-child { color:#805315; }
+.shot-list { display:grid; gap:12px; }
+.shot-list > li { min-width:0; padding:16px 20px 12px; border:1px solid #dbe3dc; border-radius:14px; background:#fdfdf9; }
+.shot-list > li:has(details[open]) { border-color:#689882; background:#f1f8f4; }
+.shot-list summary { display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:8px; align-items:start; list-style:none; }
+.shot-list summary::-webkit-details-marker { display:none; }
+.shot-list summary div { overflow-wrap:anywhere; }
+.shot-list summary p { font-weight:650; margin:4px 0; line-height:1.65; }
+.shot-list summary small { font-size:13px; color:#627567; }
+.shot-list summary em { font-size:14px; color:#855522; font-style:normal; }
+.shot-list .panel-editor { margin-top:16px; }
+.shot-state { color:var(--studio-ink); font-size:13px; font-weight:600; padding:5px 8px; background:#e6efe6; border-radius:6px; }
+.shot-state::after { content:" ﹀"; }
+.shot-list details[open] .shot-state::after { content:" ︿"; }
+.shot-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:10px 0 0 44px; }
+.shot-actions button { padding:8px; border-radius:7px; font-size:14px; color:var(--studio-ink); }
+.shot-actions button:hover:not(:disabled) { background:#e3efe8; }
+.shot-actions button:last-child { color:#8b4135; margin-left:auto; }
+@media(max-width:760px) {
+  .event-grid { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .event-grid nav { flex-direction:row; overflow:auto; scroll-snap-type:x mandatory; padding:3px; }
+  .event-grid nav button { flex:0 0 84%; padding:10px; scroll-snap-align:start; font-size:14px; }
+  .source-details { font-size:14px; }
+  .continuity { padding:12px; }
+  .continuity div { grid-template-columns:1fr; }
+  .shot-list > li { padding:12px 10px 6px; }
+  .shot-list summary { grid-template-columns:28px minmax(0,1fr) auto; }
+  .shot-number { font-size:20px; }
+  .shot-state { padding:5px; }
+  .shot-actions { gap:0; margin-left:0; }
+  .shot-actions button { font-size:13px; padding:10px 6px; }
+}

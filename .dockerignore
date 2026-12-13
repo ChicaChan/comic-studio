@@ -13,3 +13,5 @@ data
 assets
 uploads
 renders
+
+!backend/app/data/real_events.json

@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
-ProjectFormatId = Literal["four_panel"]
+ProjectFormatId = Literal["four_panel", "event_story"]
+MAX_SHOTS = 16
 DEFAULT_PROJECT_FORMAT: ProjectFormatId = "four_panel"
 
 
@@ -32,3 +33,12 @@ def suggested_bubble(index: int, shot: str) -> Bubble:
     if "靠右" in shot:
         return "tl"
     return "tl" if index % 2 == 0 else "tr"
+
+
+def canvas_size(layout: Layout, count: int) -> tuple[int, int]:
+    if layout == "strip" and count != 4 and 2 <= count <= MAX_SHOTS:
+        # 840px square art, 24px gutters and margins. Preserve the legacy canvas for four.
+        return 888, count * 864 + 24
+    if count != 4:
+        raise ValueError("非四格作品请选择纵向条漫")
+    return CANVAS[layout]

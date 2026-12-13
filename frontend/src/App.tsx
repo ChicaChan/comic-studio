@@ -35,7 +35,7 @@ function AppHeader() {
               navigate("/");
             }}
           >
-            <span className="brand-mark">四</span>漫画工坊
+            <span className="brand-mark">漫</span>漫画工坊
           </a>
           <div className="flex items-center gap-4">
             <span className="user-email">

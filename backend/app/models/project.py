@@ -1,6 +1,6 @@
 """项目是工作内容的隔离边界，必须先按 owner_id 验证归属。"""
 
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import JSON, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -25,3 +25,7 @@ class Project(IdentityMixin, CreatedAtMixin, Base):
     language: Mapped[str] = mapped_column(
         String(32), default="zh-CN", server_default="zh-CN", comment="排版与台词的目标语言"
     )
+
+    # 旧四格走原有页序；事件项目只调整阅读顺序，不移动历史版本指向的实体。
+    source_event: Mapped[dict | None] = mapped_column(JSON)
+    shot_order: Mapped[list[int] | None] = mapped_column(JSON)

@@ -6,6 +6,7 @@ from typing import Any
 
 from app.providers.base import TextProvider
 from app.providers.demo_stories import DAILY, DREAM, sample_batch
+from app.providers.event_demo import demo_board
 
 
 class FakeTextProvider(TextProvider):
@@ -18,6 +19,10 @@ class FakeTextProvider(TextProvider):
         if self.responses:
             return self.responses.pop(0)
         context = json.loads(user or "{}")
+        if "event" in context:
+            if "current" in context:
+                return {"panels": context["current"]}
+            return demo_board(context["event"])
         batch = sample_batch(context.get("tone", "脑洞"), context.get("batch", 0))
         if "pitches" in schema.get("properties", {}):
             return {"pitches": deepcopy(batch)}

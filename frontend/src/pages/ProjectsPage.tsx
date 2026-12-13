@@ -10,6 +10,7 @@ import {
   QueryError,
   Skeleton,
 } from "../components/ui";
+import { EventPicker } from "../components/EventPicker";
 import { PitchPicker } from "../components/PitchPicker";
 import {
   SampleComicDialog,
@@ -20,6 +21,7 @@ import { StudioModeNote } from "../components/StudioModeNote";
 import { getProjectFormat } from "../lib/projectFormats";
 
 export function ProjectsPage() {
+  const [pickingEvent, setPickingEvent] = useState(false);
   const [creating, setCreating] = useState(false);
   const [showSample, setShowSample] = useState(false);
   const [deleting, setDeleting] = useState<{
@@ -57,15 +59,20 @@ export function ProjectsPage() {
         <div className="studio-hero-copy">
           <span className="studio-hero-kicker">漫画工坊 · 创作台</span>
           <h1 id="studio-hero-title">
-            把一个点子，
+            把一件真事，
             <br />
             做成一篇漫画。
           </h1>
           <p>
-            挑一个好笑的开场，或带上自己的故事。逐格改画面和对白，再把整篇带走。
+            从有出处的故事开始，按情节增减镜头。也可以从灵感出发，画一篇经典四格。
           </p>
           <div className="studio-hero-actions">
-            <Button onClick={startProject}>开始创作</Button>
+            <Button onClick={() => setPickingEvent(true)}>
+              从真实事件开始
+            </Button>
+            <Button variant="secondary" onClick={startProject}>
+              开始创作四格
+            </Button>
             <Button variant="secondary" onClick={() => setShowSample(true)}>
               先看成品示例
             </Button>
@@ -97,8 +104,8 @@ export function ProjectsPage() {
       {projects.isPending ? (
         <Skeleton count={3} />
       ) : projects.data?.length === 0 ? (
-        <EmptyState title="你的第一篇四格漫画，从这里开始">
-          <p>还没有项目。点「开始创作」，空着手来，也有三篇故事可以挑。</p>
+        <EmptyState title="你的第一篇漫画，从这里开始">
+          <p>选一篇真实报道，或者从三篇原创四格里挑一个开场。</p>
         </EmptyState>
       ) : (
         <div className="project-grid">
@@ -167,6 +174,7 @@ export function ProjectsPage() {
           ))}
         </div>
       )}
+      {pickingEvent && <EventPicker onClose={() => setPickingEvent(false)} />}
       {showSample && (
         <SampleComicDialog
           onClose={() => setShowSample(false)}

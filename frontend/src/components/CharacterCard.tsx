@@ -8,9 +8,15 @@ import { AssetImage, Button, Field, QueryError } from "./ui";
 export function CharacterCard({
   character,
   projectId,
+  eventStory = false,
+  locked = false,
+  hasImages = false,
 }: {
   character: Character;
   projectId: number;
+  eventStory?: boolean;
+  locked?: boolean;
+  hasImages?: boolean;
 }) {
   const client = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -20,8 +26,16 @@ export function CharacterCard({
     appearance_anchor: character.appearance_anchor,
   });
   const [saved, setSaved] = useState("");
-  const refresh = () =>
-    client.invalidateQueries({ queryKey: keys.characters(projectId) });
+  const refresh = async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: keys.characters(projectId) }),
+      ...(eventStory
+        ? [client.invalidateQueries({ queryKey: keys.storyboard(projectId) })]
+        : []),
+    ]);
+  };
+  const replaceNote =
+    "这会取消不符合新主参考的当前画面选择，需要重新出图；历史图仍可查看。确定继续？";
   const update = useMutation({
     mutationFn: (body: CharacterInput) =>
       api.characters.update(projectId, character.id, body),
@@ -51,6 +65,7 @@ export function CharacterCard({
     },
   });
   const busy =
+    locked ||
     review.isPending ||
     update.isPending ||
     remove.isPending ||
@@ -92,7 +107,13 @@ export function CharacterCard({
             aria-label={`为角色${character.name}选择参考图`}
             onChange={(event) => {
               const file = event.target.files?.[0];
-              if (file) {
+              if (
+                file &&
+                (!eventStory ||
+                  !character.approved ||
+                  !hasImages ||
+                  window.confirm(replaceNote))
+              ) {
                 setSaved("");
                 upload.mutate(file);
               }
@@ -102,7 +123,10 @@ export function CharacterCard({
           {character.reference_asset_id !== null && (
             <Button
               disabled={busy}
-              onClick={() => review.mutate()}
+              onClick={() => {
+                if (!eventStory || !hasImages || window.confirm(replaceNote))
+                  review.mutate();
+              }}
               busy={review.isPending}
             >
               {character.approved ? "撤销批准" : "批准为主参考"}
@@ -136,7 +160,10 @@ export function CharacterCard({
             onClick={() => {
               if (
                 window.confirm(
-                  `确定删除角色「${character.name}」？此操作无法撤销。`,
+                  `确定删除角色「${character.name}」？此操作无法撤销。` +
+                    (eventStory && hasImages && character.approved
+                      ? "\n" + replaceNote
+                      : ""),
                 )
               )
                 remove.mutate();
@@ -161,7 +188,13 @@ export function CharacterCard({
           className="character-edit"
           onSubmit={(event) => {
             event.preventDefault();
-            update.mutate(form);
+            if (
+              !eventStory ||
+              !hasImages ||
+              !character.approved ||
+              window.confirm(replaceNote)
+            )
+              update.mutate(form);
           }}
         >
           <Field
