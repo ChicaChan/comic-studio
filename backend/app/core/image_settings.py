@@ -24,3 +24,15 @@ def reference_mode() -> str:
 
 def image_model() -> str:
     return "mock-image" if settings.image_provider == "mock" else settings.image_model
+
+
+def native_lettering() -> bool:
+    """Whether the image model draws Chinese speech bubbles directly into the artwork."""
+    if settings.image_provider == "mock":
+        return False
+    if settings.image_lettering_mode == "native":
+        return True
+    if settings.image_lettering_mode == "overlay":
+        return False
+    model = settings.image_model.strip()
+    return model.startswith("gpt-image-") or model == "chatgpt-image-latest"

@@ -24,7 +24,7 @@ from app.api.schemas import (
     UsageRead,
 )
 from app.core.config import settings
-from app.core.image_settings import image_mode, image_model, reference_mode
+from app.core.image_settings import image_mode, image_model, native_lettering, reference_mode
 from app.core.storage import store_png
 from app.engine.bubble import DialogueOverflowError
 from app.engine.export import export_project, export_slides, render_snapshot
@@ -38,7 +38,7 @@ from app.models import (
     Project,
     User,
 )
-from app.providers.image_prompt import build_image_prompt
+from app.providers.image_prompt import build_image_prompt, build_native_comic_prompt
 from app.providers.openai_compat_image import crop_to_size
 
 router = APIRouter(prefix="/api")
@@ -134,17 +134,31 @@ async def new_job(project: Project, panel: Panel, key: str, kind: str, db) -> Ge
         require_event_reference(reference_id)
     elif settings.image_provider != "mock" and settings.image_reference_mode != "edit":
         reference_id = None
-    prompt = build_image_prompt(
-        style=project.style,
-        scene=panel.scene,
-        action=panel.action,
-        expression=panel.expression,
-        shot=panel.shot,
-        characters=[
-            {"name": character.name, "appearance_anchor": character.appearance_anchor}
-            for character in characters
-        ],
-    )
+    character_specs = [
+        {"name": character.name, "appearance_anchor": character.appearance_anchor}
+        for character in characters
+    ]
+    if project.format == "event_story" and native_lettering():
+        prompt = build_native_comic_prompt(
+            style=project.style,
+            scene=panel.scene,
+            action=panel.action,
+            expression=panel.expression,
+            shot=panel.shot,
+            characters=character_specs,
+            dialogue=panel.dialogue,
+            reply=panel.reply,
+            include_lettering=True,
+        )
+    else:
+        prompt = build_image_prompt(
+            style=project.style,
+            scene=panel.scene,
+            action=panel.action,
+            expression=panel.expression,
+            shot=panel.shot,
+            characters=character_specs,
+        )
     if project.format == "event_story":
         prompt += (
             "\n[全篇连续性｜仅作造型参考，不强制本镜出现]\n"

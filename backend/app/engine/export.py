@@ -14,6 +14,7 @@ from app.core.storage import store_png
 from app.engine.bubble import DialogueOverflowError
 from app.engine.layout import PanelImage, render_page
 from app.models import Asset, PageRender, Panel, PanelVersion, Project
+from app.providers.image_prompt import NATIVE_LETTERING_MARKER
 
 
 def render_snapshot(panels: list[Panel]):
@@ -34,24 +35,33 @@ async def current_images(
         raise ValueError("分镜数量已变化，请刷新后再排版")
     images = []
     for position, panel in enumerate(panels):
-        asset = await db.scalar(
-            select(Asset)
-            .join(PanelVersion, PanelVersion.asset_id == Asset.id)
-            .where(
-                PanelVersion.id == panel.current_version_id,
-                PanelVersion.panel_id == panel.id,
-                PanelVersion.project_id == project.id,
-                PanelVersion.status == "succeeded",
-                Asset.owner_id == project.owner_id,
+        row = (
+            await db.execute(
+                select(Asset, PanelVersion.prompt)
+                .join(PanelVersion, PanelVersion.asset_id == Asset.id)
+                .where(
+                    PanelVersion.id == panel.current_version_id,
+                    PanelVersion.panel_id == panel.id,
+                    PanelVersion.project_id == project.id,
+                    PanelVersion.status == "succeeded",
+                    Asset.owner_id == project.owner_id,
+                )
             )
-        )
-        if asset is None:
+        ).first()
+        if row is None:
             raise ValueError("每个镜头都需要成功的当前图像版本")
+        asset, version_prompt = row
         bubble = plan.bubbles[position]
         if bubble == "auto":
             bubble = suggested_bubble(position, panel.shot)
+        has_native_bubbles = NATIVE_LETTERING_MARKER in (version_prompt or "")
         images.append(
-            PanelImage(Path(asset.storage_path).read_bytes(), panel.dialogue, bubble, panel.reply)
+            PanelImage(
+                Path(asset.storage_path).read_bytes(),
+                "" if has_native_bubbles else panel.dialogue,
+                bubble,
+                "" if has_native_bubbles else panel.reply,
+            )
         )
     return images
 

@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     image_base_url: str = ""
     image_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     image_reference_mode: Literal["off", "edit"] = "off"
+    image_lettering_mode: Literal["auto", "native", "overlay"] = "auto"
     image_model: str = ""
     image_provider: Literal["mock", "openai_compat"] = "mock"
     text_base_url: str = ""
